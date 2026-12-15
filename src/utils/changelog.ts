@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.2';
+export const APP_VERSION = '2.2.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,16 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.2.0',
+    date: '2026-12-15',
+    title: 'Kostenlose Read-Only Börsen-APIs (Bitvavo, Bitpanda, Coinbase, Binance)',
+    highlights: [
+      'Neuer Tab „Börsen-API Sync“ im Import-Bereich: Direkter, kostenloser Read-Only-Abruf von Transaktionen ohne manuelle CSV-Exporte.',
+      'Unterstützte kostenlose APIs: Bitvavo (API v2 HMAC), Bitpanda (Public API v1 & Legacy-Fallback), Coinbase (CDP ECDSA/ES256 JWT) und Binance (Spot/Capital/Convert API v3).',
+      '100 % lokale Speicherung der Zugangsdaten in SQLite (maskierte Anzeige im Frontend), Verbindungstest, Ein-Klick-Sync für einzelne oder alle Börsen sowie automatische Deduplizierung gegen bestehende CSV-Buchungen.',
+    ],
+  },
   {
     version: '2.1.2',
     date: '2026-12-15',

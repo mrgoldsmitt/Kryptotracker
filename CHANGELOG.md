@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.2.0 (2026-12-15)
+- **Kostenlose Read-Only Börsen-APIs (`backend/exchange_sync.py`, Tab „Börsen-API Sync“):**
+  - **Bitvavo:** Offizielle API v2 (`GET /v2/account/history`, HMAC-SHA256) für Käufe, Verkäufe, Staking, Ein- und Auszahlungen.
+  - **Bitpanda:** Offizielle Public API v1 (`GET /v1/operations`, `x-api-key`) inkl. automatischem Legacy-Fallback.
+  - **Coinbase:** Kostenlose CDP API-Keys (`View` / Read-Only, ECDSA ES256 JWT) über `/v2/accounts` & `/transactions` inkl. EUR-Umrechnung.
+  - **Binance:** Offizielle Spot-/Capital-/Convert-API v3 (HMAC-SHA256) für Deposits, Withdrawals, Convert-Swaps und Spot-Trades.
+  - **Sicherheit & Deduplizierung:** Zugangsdaten werden ausschließlich lokal gespeichert (nie im Klartext zurückgegeben) und beim Sync automatisch gegen bereits importierte CSV-Daten dedupliziert.
+
 ## v2.1.2 (2026-12-15)
 - **Schnittstellen-Härtung & Dublettenschutz:**
   - **Anycoin Direct:** EN/NL-Header-Unterstützung, saubere `VaultTransfer`-Richtungserkennung (`Funds source` → `Funds destination` als `TRANSFER_OUT`/`TRANSFER_IN`) sowie korrekte Ausgangs-Assets im Fallback.

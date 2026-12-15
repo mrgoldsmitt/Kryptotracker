@@ -10,19 +10,22 @@ import {
   ShieldCheck,
   FileText,
   Globe,
+  PlugZap,
 } from 'lucide-react';
 import type { Transaction } from '../utils/db';
 import { CSVParser } from '../utils/parsers';
 import type { ParsedCSVData } from '../utils/parsers';
 import { BlockchainScanner } from '../utils/blockchainScanner';
 import { MappingModal } from './MappingModal';
+import { ExchangeApiSync } from './ExchangeApiSync';
 
 interface ImportZoneProps {
   onImportComplete: (imported: Transaction[], sourceName: string) => void;
+  onTransactionsUpdated?: () => void | Promise<void>;
 }
 
-export const ImportZone: React.FC<ImportZoneProps> = ({ onImportComplete }) => {
-  const [activeTab, setActiveTab] = useState<'csv' | 'chain'>('csv');
+export const ImportZone: React.FC<ImportZoneProps> = ({ onImportComplete, onTransactionsUpdated }) => {
+  const [activeTab, setActiveTab] = useState<'csv' | 'api' | 'chain'>('csv');
   const [isDragActive, setIsDragActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -202,6 +205,24 @@ export const ImportZone: React.FC<ImportZoneProps> = ({ onImportComplete }) => {
         <button
           type="button"
           onClick={() => {
+            setActiveTab('api');
+            setErrorMsg(null);
+            setSuccessMsg(null);
+          }}
+          className={`flex items-center gap-2 pb-3 px-4 font-display text-sm font-semibold border-b-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'api'
+              ? 'lt-heading border-current'
+              : 'border-transparent lt-muted hover:opacity-85'
+          }`}
+          style={activeTab === 'api' ? { borderColor: 'var(--primary)' } : undefined}
+        >
+          <PlugZap size={16} className="shrink-0" />
+          <span className="hidden min-[480px]:inline">Börsen-API Sync</span>
+          <span className="inline min-[480px]:hidden">API Sync</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
             setActiveTab('chain');
             setErrorMsg(null);
             setSuccessMsg(null);
@@ -292,6 +313,8 @@ export const ImportZone: React.FC<ImportZoneProps> = ({ onImportComplete }) => {
             </div>
           </div>
         </div>
+      ) : activeTab === 'api' ? (
+        <ExchangeApiSync onTransactionsUpdated={onTransactionsUpdated} />
       ) : (
         <>
           <div className="lt-card rounded-2xl p-6">

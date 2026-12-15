@@ -820,7 +820,10 @@ export const App: React.FC = () => {
           {activeTab === 'import' && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2">
-                <ImportZone onImportComplete={handleImportComplete} />
+                <ImportZone
+                  onImportComplete={handleImportComplete}
+                  onTransactionsUpdated={loadTransactionsFromDB}
+                />
               </div>
               <div className="space-y-6">
                 <div className="lt-card rounded-2xl p-6">

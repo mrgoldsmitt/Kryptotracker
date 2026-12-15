@@ -83,6 +83,48 @@ export interface SavingsExecution {
   txId?: string | null;
 }
 
+export interface ExchangeFieldMeta {
+  key: string;
+  label: string;
+  placeholder: string;
+  secret: boolean;
+  multiline?: boolean;
+}
+
+export interface ExchangeApiInfo {
+  id: string;
+  name: string;
+  exchangeLabel: string;
+  apiAvailable: boolean;
+  isFree: boolean;
+  authType: 'hmac_key_secret' | 'api_key_only' | 'cdp_jwt';
+  fields: ExchangeFieldMeta[];
+  docsUrl: string;
+  readonlyHint: string;
+  configured: boolean;
+  apiKeyMasked: string;
+  hasSecret: boolean;
+  extraSymbols?: string;
+  lastSyncAt?: string | null;
+  lastSyncAdded?: number | null;
+  lastSyncTotal?: number | null;
+  lastError?: string | null;
+}
+
+export interface CsvOnlyExchangeInfo {
+  id: string;
+  name: string;
+  reason: string;
+}
+
+export interface ExchangeSyncResult {
+  exchange: string;
+  fetched: number;
+  added: number;
+  skippedDuplicates: number;
+  lastSyncAt: string;
+}
+
 let _backendAvailableCache: boolean | null = null;
 
 export async function isBackendAvailable(forceRecheck = false): Promise<boolean> {
@@ -237,4 +279,38 @@ export const BackendAPI = {
     ),
 
   clearLogs: () => apiJson<{ cleared: boolean }>('/api/logs', { method: 'DELETE' }),
+
+  listExchanges: () =>
+    apiJson<{ exchanges: ExchangeApiInfo[]; csvOnlyExchanges: CsvOnlyExchangeInfo[] }>('/api/exchanges'),
+
+  saveExchangeConfig: (exchangeId: string, payload: Record<string, string>) =>
+    apiJson<{ status: string; exchange: string }>(`/api/exchanges/${encodeURIComponent(exchangeId)}/config`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteExchangeConfig: (exchangeId: string) =>
+    apiJson<{ status: string; exchange: string }>(`/api/exchanges/${encodeURIComponent(exchangeId)}/config`, {
+      method: 'DELETE',
+    }),
+
+  testExchangeConnection: (exchangeId: string) =>
+    apiJson<{ ok: boolean; message: string }>(`/api/exchanges/${encodeURIComponent(exchangeId)}/test`, {
+      method: 'POST',
+    }),
+
+  syncExchange: (exchangeId: string) =>
+    apiJson<ExchangeSyncResult>(`/api/exchanges/${encodeURIComponent(exchangeId)}/sync`, {
+      method: 'POST',
+    }),
+
+  syncAllExchanges: () =>
+    apiJson<{
+      syncedExchanges: number;
+      totalAdded: number;
+      results: ExchangeSyncResult[];
+      errors: { exchange: string; error: string }[];
+    }>('/api/exchanges/sync-all', {
+      method: 'POST',
+    }),
 };

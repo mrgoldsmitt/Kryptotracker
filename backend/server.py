@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend import APP_VERSION
+from backend.exchange_sync import ExchangeSyncService
 from backend.log_buffer import get_log_file_path, install_backend_log_handler
 from backend.price_tracker import PriceTracker
 from backend.savings_plans import SavingsPlanEngine
@@ -71,6 +72,7 @@ def _get_frontend_dir() -> str:
 storage = StorageManager()
 price_tracker = PriceTracker(storage)
 savings_engine = SavingsPlanEngine(storage, price_tracker)
+exchange_sync = ExchangeSyncService(storage, price_tracker)
 connected_websockets: List[WebSocket] = []
 
 
@@ -450,6 +452,56 @@ async def api_execute_savings_plan(plan_id: str, body: Optional[Dict[str, Any]] 
 @app.get("/api/savings-plans/{plan_id}/executions")
 async def api_get_plan_executions(plan_id: str):
     return {"executions": storage.get_savings_executions(plan_id)}
+
+
+# --- Free Read-Only Exchange API Sync ---
+
+
+@app.get("/api/exchanges")
+async def api_list_exchanges():
+    return exchange_sync.list_exchanges()
+
+
+@app.put("/api/exchanges/{exchange_id}/config")
+async def api_save_exchange_config(exchange_id: str, body: Dict[str, Any] = Body(...)):
+    try:
+        return exchange_sync.save_config(exchange_id, body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/exchanges/{exchange_id}/config")
+async def api_delete_exchange_config(exchange_id: str):
+    return exchange_sync.delete_config(exchange_id)
+
+
+@app.post("/api/exchanges/{exchange_id}/test")
+async def api_test_exchange(exchange_id: str):
+    try:
+        return await exchange_sync.test_connection(exchange_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Verbindungstest fehlgeschlagen: {e}")
+
+
+@app.post("/api/exchanges/{exchange_id}/sync")
+async def api_sync_exchange(exchange_id: str):
+    try:
+        return await exchange_sync.sync_exchange(exchange_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Synchronisation fehlgeschlagen: {e}")
+
+
+@app.post("/api/exchanges/sync-all")
+async def api_sync_all_exchanges():
+    return await exchange_sync.sync_all_configured()
 
 
 # --- WebSocket Live Stream ---
