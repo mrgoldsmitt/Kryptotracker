@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Search, Edit2, Check, X, Trash2, AlertCircle, Calendar, Tag, Layers, PenLine } from 'lucide-react';
+import { Search, Edit2, Check, X, Trash2, AlertCircle, Calendar, Tag, Layers, PenLine, SlidersHorizontal } from 'lucide-react';
 import type { Transaction } from '../utils/db';
+import type { PortfolioFilters } from '../utils/portfolioUtils';
 
 interface LedgerTableProps {
   transactions: Transaction[];
@@ -9,6 +10,9 @@ interface LedgerTableProps {
   highlightedTxId?: string;
   onClearHighlight?: () => void;
   onEditManualTransaction?: (tx: Transaction) => void;
+  filters?: PortfolioFilters;
+  visibleAssets?: Set<string>;
+  onOpenFilters?: () => void;
 }
 
 export const LedgerTable: React.FC<LedgerTableProps> = ({
@@ -18,6 +22,9 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
   highlightedTxId,
   onClearHighlight,
   onEditManualTransaction: _onEditManualTransaction,
+  filters,
+  visibleAssets,
+  onOpenFilters,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
@@ -47,9 +54,36 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
     }
   }, [highlightedTxId, transactions]);
 
-  const uniqueAssets = Array.from(new Set(transactions.map((tx) => tx.asset))).sort();
+  const selectedExchangeSet = new Set(filters?.selectedExchanges || []);
+  const globalSearch = (filters?.searchQuery || '').trim().toLowerCase();
+  const applyGlobalAssetFilter = Boolean(
+    visibleAssets &&
+      filters &&
+      (filters.hideSmallBalances ||
+        filters.hideUnknownPrices ||
+        filters.performance24h !== 'all' ||
+        filters.pnlFilter !== 'all' ||
+        globalSearch.length > 0)
+  );
 
-  const filteredTxs = transactions.filter((tx) => {
+  const globallyFilteredTxs = transactions.filter((tx) => {
+    if (highlightedTxId && tx.id === highlightedTxId) return true;
+    if (selectedExchangeSet.size > 0) {
+      const ex = (tx.exchange || 'Unbekannt').trim();
+      const normEx = ex.startsWith('Ledger Live') ? 'Ledger Live' : ex;
+      if (!selectedExchangeSet.has(normEx)) return false;
+    }
+    if (applyGlobalAssetFilter && visibleAssets) {
+      const sym = tx.asset.trim().toUpperCase();
+      if (!visibleAssets.has(sym)) return false;
+    }
+    return true;
+  });
+
+  const hiddenByGlobalFilterCount = Math.max(0, transactions.length - globallyFilteredTxs.length);
+  const uniqueAssets = Array.from(new Set(globallyFilteredTxs.map((tx) => tx.asset))).sort();
+
+  const filteredTxs = globallyFilteredTxs.filter((tx) => {
     const matchesSearch =
       tx.asset.toLowerCase().includes(searchTerm.toLowerCase()) ||
       tx.exchange.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -208,6 +242,24 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
       </div>
 
       {/* Transactions Table Container */}
+      {hiddenByGlobalFilterCount > 0 && (
+        <div className="lt-card-subtle border lt-border rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="lt-muted">
+            Globaler Filter aktiv:{' '}
+            <strong className="lt-text">{hiddenByGlobalFilterCount}</strong> Buchungen (z. B. Coins &lt;{' '}
+            {filters?.minValueEur ?? 10} € oder abgewählte Börsen) ausgeblendet.
+          </span>
+          {onOpenFilters && (
+            <button
+              type="button"
+              onClick={onOpenFilters}
+              className="lt-btn-secondary px-2.5 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+            >
+              <SlidersHorizontal size={12} /> Filter anpassen
+            </button>
+          )}
+        </div>
+      )}
       <div className="lt-card rounded-2xl overflow-hidden">
         {/* Desktop Table View */}
         <div className="hidden md:block overflow-x-auto">

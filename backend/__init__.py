@@ -1,3 +1,3 @@
 """Kryptotracker Backend Package."""
 
-APP_VERSION = "2.2.2"
+APP_VERSION = "2.3.0"

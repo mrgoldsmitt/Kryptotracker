@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.3.0 (2026-12-15)
+- **Dashboard & Globale Filter:** Live-Portfolio-Verlaufsgrafik direkt über dem Haltefrist-Abschnitt im Dashboard eingebettet; globale Filter (z. B. `< 10 €` ausblenden, Börsenauswahl) greifen in allen Tools (Dashboard, Live-Portfolio, Portfolio, Ledger, Steuer-Export-Bestandsliste).
+- **Mobiles Floating-Dock (BitAxeTool-Stil):** Schwebende Bottom-Button-Leiste auf Smartphones für schnellen Tool-Wechsel.
+- **Standard-Steuerjahr & Theme:** Steuerjahr initial immer auf aktuellem Kalenderjahr; Theme „WebUntis-Stil“ in „Hell (FLB-Blau)“ umbenannt.
+- **Bereinigung:** Sparpläne-Tool vollständig aus Frontend und Backend entfernt.
+
 ## v2.2.2 (2026-12-15)
 - **Bitvavo & Bitpanda API-Sync-Fixes (`backend/exchange_sync.py`):**
   - Bitvavo `/v2/account/history` setzt nun standardmäßig `fromDate=2020-01-01`, um die vollständige Historie statt nur der letzten 24h abzurufen.

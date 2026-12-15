@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.2';
+export const APP_VERSION = '2.3.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,17 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.3.0',
+    date: '2026-12-15',
+    title: 'Dashboard Live-Portfolio-Grafik, globale Filter, mobiles Dock & Aufräumen',
+    highlights: [
+      'Dashboard zeigt die interaktive Live-Portfolio-Verlaufsgrafik (24H bis ALLE) direkt über den Jahresendbeständen & Haltefristen.',
+      'Globale Portfolio-Filter (z. B. Coins < 10 € ausblenden, Börsenauswahl, Suche) greifen jetzt durchgängig in allen Tools (Dashboard, Live-Portfolio, Portfolio, Ledger und Bestandsliste im Steuer-Export).',
+      'Mobile Ansicht nutzt eine schwebende Bottom-Button-Leiste im BitAxeTool-Stil für alle Tools.',
+      'Steuerjahr startet automatisch mit dem aktuellen Kalenderjahr; Farbschema „WebUntis-Stil“ in „Hell (FLB-Blau)“ umbenannt; Sparpläne-Tool entfernt.',
+    ],
+  },
   {
     version: '2.2.2',
     date: '2026-12-15',

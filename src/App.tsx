@@ -20,7 +20,6 @@ import {
   SquareSplitHorizontal,
   WalletCards,
   Activity,
-  Repeat,
   Wifi,
   Copy,
   Check,
@@ -28,7 +27,6 @@ import {
 } from 'lucide-react';
 import { ManualTransactionModal } from './components/ManualTransactionModal';
 import { LiveMarketTracker } from './components/LiveMarketTracker';
-import { SavingsPlans } from './components/SavingsPlans';
 import { FilterDrawer } from './components/FilterDrawer';
 import { ChangelogModal } from './components/ChangelogModal';
 import { LogViewerModal } from './components/LogViewerModal';
@@ -75,7 +73,7 @@ const renderThemeIcon = (theme: ThemeId) => {
 };
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'market' | 'savings' | 'portfolio' | 'ledger' | 'import' | 'export'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'market' | 'portfolio' | 'ledger' | 'import' | 'export'>('dashboard');
   const [isLanModalOpen, setIsLanModalOpen] = useState(false);
   const [networkInfo, setNetworkInfo] = useState<NetworkInfo | null>(null);
   const [copiedLan, setCopiedLan] = useState(false);
@@ -85,7 +83,7 @@ export const App: React.FC = () => {
     const maxYear = Math.max(2026, currentYear);
     return Array.from({ length: maxYear - 2017 + 1 }, (_, i) => maxYear - i);
   }, [currentYear]);
-  const [selectedYear, setSelectedYear] = useState<number>(Math.min(2025, Math.max(2026, currentYear)));
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [fifoMode, setFifoMode] = useState<FifoMode>('global');
   const [theme, setTheme] = useState<ThemeId>(() => getInitialTheme());
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
@@ -186,20 +184,6 @@ export const App: React.FC = () => {
     loadPrices();
   }, [loadPrices]);
 
-  // Berechne Portfolio-Gesamtwert in EUR & USD
-  const { totalPortfolioEur, totalPortfolioUsd } = useMemo(() => {
-    let eur = 0;
-    let usd = 0;
-    for (const [symbol, amount] of Object.entries(holdings)) {
-      const price = prices[symbol];
-      if (price) {
-        eur += amount * price.eur;
-        usd += amount * price.usd;
-      }
-    }
-    return { totalPortfolioEur: eur, totalPortfolioUsd: usd };
-  }, [holdings, prices]);
-
   const availableExchanges = useMemo(
     () => Object.keys(calculateHoldingsByExchange(transactions)).sort((a, b) => a.localeCompare(b, 'de-DE')),
     [transactions]
@@ -209,13 +193,23 @@ export const App: React.FC = () => {
     const snap = buildPortfolioSnapshot(transactions, holdings, prices, fifoMode);
     const hasAnyPrice = Object.values(prices).some((p) => p && p.eur > 0);
     const applied = applyPortfolioFilters(snap.coins, portfolioFilters, pricesLoading && !hasAnyPrice);
+    const visibleAssetSet = new Set(applied.visibleCoins.map((c) => c.symbol.trim().toUpperCase()));
+    const filteredEur = applied.visibleCoins.reduce((sum, c) => sum + c.valueEur, 0);
+    const filteredUsd = applied.visibleCoins.reduce((sum, c) => sum + c.valueUsd, 0);
     return {
       visibleCount: applied.visibleCoins.length,
       totalCount: snap.coins.length,
       hiddenByDustCount: applied.hiddenByDustCount,
       hiddenByDustEur: applied.hiddenByDustEur,
+      visibleAssetSet,
+      filteredEur,
+      filteredUsd,
     };
   }, [transactions, holdings, prices, fifoMode, portfolioFilters, pricesLoading]);
+
+  const totalPortfolioEur = drawerFilterMetrics.filteredEur;
+  const totalPortfolioUsd = drawerFilterMetrics.filteredUsd;
+  const visibleAssets = drawerFilterMetrics.visibleAssetSet;
 
   const activeFilterCount = useMemo(() => countActiveCustomFilters(portfolioFilters), [portfolioFilters]);
 
@@ -663,14 +657,13 @@ export const App: React.FC = () => {
       </header>
 
       {/* Main Shell */}
-      <main className="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* Navigation Bar (WebUntis Cyan Rail / Theme-aware Bar) */}
-        <div className="lt-nav-bar p-2.5 sm:p-3 flex flex-col lg:flex-row gap-3 justify-between items-stretch lg:items-center no-print">
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full lg:w-auto">
+      <main className="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-6 pb-24 sm:pb-6 space-y-6">
+        {/* Navigation Bar (Desktop Tabs + Action Buttons; Mobile Tabs live in bottom dock) */}
+        <div className="lt-nav-bar p-2.5 sm:p-3 flex flex-row gap-3 justify-between items-center no-print">
+          <div className="hidden sm:flex sm:flex-wrap gap-2 w-auto">
             {[
               { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Dashboard', icon: Layers },
               { id: 'market', label: 'Live-Portfolio', mobileLabel: 'Live', icon: Activity },
-              { id: 'savings', label: 'Sparpläne', mobileLabel: 'Sparplan', icon: Repeat },
               { id: 'portfolio', label: 'Portfolio', mobileLabel: 'Portfolio', icon: Coins },
               { id: 'ledger', label: 'Ledger', mobileLabel: 'Ledger', icon: Database },
               { id: 'import', label: 'Import & Scan', mobileLabel: 'Import', icon: PlusCircle },
@@ -688,17 +681,29 @@ export const App: React.FC = () => {
                       setHighlightedTxId(undefined);
                     }
                   }}
-                  className={`lt-nav-btn flex items-center justify-center sm:justify-start gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm whitespace-nowrap ${
+                  className={`lt-nav-btn flex items-center justify-start gap-2 px-4 py-2 text-sm whitespace-nowrap ${
                     isActive ? 'active' : ''
                   }`}
                 >
                   <Icon size={16} className="shrink-0" />
-                  <span className="hidden sm:inline">{tab.label}</span>
-                  <span className="inline sm:hidden">{tab.mobileLabel}</span>
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
           </div>
+          <span className="sm:hidden text-xs font-semibold lt-heading pl-1">
+            {activeTab === 'dashboard'
+              ? 'Dashboard'
+              : activeTab === 'market'
+                ? 'Live-Portfolio'
+                : activeTab === 'portfolio'
+                  ? 'Portfolio'
+                  : activeTab === 'ledger'
+                    ? 'Ledger'
+                    : activeTab === 'import'
+                      ? 'Import & Scan'
+                      : 'Steuer-Export'}
+          </span>
 
           {/* Action buttons */}
           <div className="flex items-center justify-end gap-1.5 shrink-0">
@@ -769,6 +774,12 @@ export const App: React.FC = () => {
               totalPortfolioEur={totalPortfolioEur}
               totalPortfolioUsd={totalPortfolioUsd}
               pricesLoading={pricesLoading}
+              transactions={transactions}
+              prices={prices}
+              filters={portfolioFilters}
+              visibleAssets={visibleAssets}
+              onOpenFilters={() => setIsFilterDrawerOpen(true)}
+              onOpenLivePortfolio={() => setActiveTab('market')}
               onNavigateToTransaction={handleNavigateToTransaction}
               onCorrectGap={handleCorrectGap}
             />
@@ -788,8 +799,6 @@ export const App: React.FC = () => {
               onPricesSync={handlePricesSync}
             />
           )}
-
-          {activeTab === 'savings' && <SavingsPlans onTransactionsUpdated={loadTransactionsFromDB} />}
 
           {activeTab === 'portfolio' && (
             <PortfolioOverview
@@ -814,6 +823,9 @@ export const App: React.FC = () => {
               highlightedTxId={highlightedTxId}
               onClearHighlight={() => setHighlightedTxId(undefined)}
               onEditManualTransaction={handleEditManualTransaction}
+              filters={portfolioFilters}
+              visibleAssets={visibleAssets}
+              onOpenFilters={() => setIsFilterDrawerOpen(true)}
             />
           )}
 
@@ -875,12 +887,45 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {activeTab === 'export' && <TaxExporter calcResult={calcResult} username={username} />}
+          {activeTab === 'export' && (
+            <TaxExporter calcResult={calcResult} username={username} visibleAssets={visibleAssets} />
+          )}
         </div>
       </main>
 
+      {/* Mobile Floating Bottom Button Dock (BitAxeTool-Stil) */}
+      <nav aria-label="Mobile Navigation" className="kt-mobile-dock sm:hidden no-print">
+        {[
+          { id: 'dashboard', label: 'Start', icon: Layers },
+          { id: 'market', label: 'Live', icon: Activity },
+          { id: 'portfolio', label: 'Portfolio', icon: Coins },
+          { id: 'ledger', label: 'Ledger', icon: Database },
+          { id: 'import', label: 'Import', icon: PlusCircle },
+          { id: 'export', label: 'Export', icon: Download },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab.id as any);
+                if (tab.id !== 'ledger') {
+                  setHighlightedTxId(undefined);
+                }
+              }}
+              className={`kt-mobile-dock-item ${isActive ? 'active' : ''}`}
+            >
+              <Icon size={18} />
+              <span className="truncate max-w-full">{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
       {/* Footer */}
-      <footer className="border-t lt-border py-6 text-center text-xs lt-muted no-print">
+      <footer className="border-t lt-border py-6 pb-24 sm:pb-6 text-center text-xs lt-muted no-print">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row justify-between items-center gap-4">
           <p>&copy; {new Date().getFullYear()} Kryptotracker. 100% lokal und privat im Browser.</p>
           <div className="flex gap-4 items-center flex-wrap justify-center">
@@ -926,7 +971,7 @@ export const App: React.FC = () => {
               <div>
                 <p className="font-semibold lt-heading mb-1">Datenschutzerklärung</p>
                 <p className="text-xs leading-relaxed lt-muted">
-                  Alle importierten Transaktions-, Portfolio-, Sparplan- und Steuerdaten werden <strong>ausschließlich lokal</strong> auf Ihrem Windows-Rechner in einer SQLite-Datenbank (bzw. im Browser-Speicher) verarbeitet und im lokalen Netzwerk (LAN) bereitgestellt. Es werden keine persönlichen Daten an eigene Cloud-Server übertragen. Lediglich beim Abruf öffentlicher Kurse (FreeCryptoAPI, Binance, CryptoCompare, CoinGecko, Frankfurter FX) oder des optionalen Blockchain-Scanners werden öffentliche Markt- bzw. Wallet-Adressdaten abgerufen.
+                  Alle importierten Transaktions-, Portfolio- und Steuerdaten werden <strong>ausschließlich lokal</strong> auf Ihrem Windows-Rechner in einer SQLite-Datenbank (bzw. im Browser-Speicher) verarbeitet und im lokalen Netzwerk (LAN) bereitgestellt. Es werden keine persönlichen Daten an eigene Cloud-Server übertragen. Lediglich beim Abruf öffentlicher Kurse (FreeCryptoAPI, Binance, CryptoCompare, CoinGecko, Frankfurter FX) oder des optionalen Blockchain-Scanners werden öffentliche Markt- bzw. Wallet-Adressdaten abgerufen.
                 </p>
               </div>
 

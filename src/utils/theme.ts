@@ -9,7 +9,7 @@ export interface ThemeMeta {
 }
 
 export const THEMES: ThemeMeta[] = [
-  { id: 'webuntis', label: 'WebUntis-Stil', shortLabel: 'WebUntis', metaColor: '#0086cb', isDark: false },
+  { id: 'webuntis', label: 'Hell (FLB-Blau)', shortLabel: 'Hell (FLB)', metaColor: '#0086cb', isDark: false },
   { id: 'light', label: 'Hell', shortLabel: 'Hell', metaColor: '#0086cb', isDark: false },
   { id: 'dark', label: 'Dunkel (FLB-Blau)', shortLabel: 'Dunkel', metaColor: '#00255e', isDark: true },
   { id: 'gray', label: 'Graustufen', shortLabel: 'Graustufen', metaColor: '#f0f0f0', isDark: false },

@@ -6,9 +6,14 @@ import * as XLSX from 'xlsx';
 interface TaxExporterProps {
   calcResult: TaxCalculationResult | null;
   username?: string;
+  visibleAssets?: Set<string>;
 }
 
-export const TaxExporter: React.FC<TaxExporterProps> = ({ calcResult, username = 'Kryptotracker-Nutzer' }) => {
+export const TaxExporter: React.FC<TaxExporterProps> = ({
+  calcResult,
+  username = 'Kryptotracker-Nutzer',
+  visibleAssets,
+}) => {
   if (!calcResult) return null;
 
   const {
@@ -24,6 +29,10 @@ export const TaxExporter: React.FC<TaxExporterProps> = ({ calcResult, username =
     stakingAirdropIncomeList,
     yearEndBalances,
   } = calcResult;
+
+  const displayedYearEndBalances = visibleAssets
+    ? yearEndBalances.filter((b) => visibleAssets.has(b.asset.trim().toUpperCase()))
+    : yearEndBalances;
 
   const fifoModeLabel =
     fifoMode === 'wallet'
@@ -455,14 +464,16 @@ export const TaxExporter: React.FC<TaxExporterProps> = ({ calcResult, username =
                 </tr>
               </thead>
               <tbody className="lt-table-divider text-[10px] sm:text-xs">
-                {yearEndBalances.length === 0 ? (
+                {displayedYearEndBalances.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-2 py-8 text-center lt-muted">
-                      Keine Bestände vorhanden.
+                      {yearEndBalances.length > 0
+                        ? 'Alle Bestände sind durch die aktiven Filter ausgeblendet.'
+                        : 'Keine Bestände vorhanden.'}
                     </td>
                   </tr>
                 ) : (
-                  yearEndBalances.flatMap((b) =>
+                  displayedYearEndBalances.flatMap((b) =>
                     b.lots.map((l, idx) => (
                       <tr key={`${b.asset}-${idx}`} className="lt-table-row">
                         <td className="px-2 py-2.5 font-mono font-bold lt-heading print:text-black">{b.asset}</td>

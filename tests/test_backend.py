@@ -10,7 +10,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.price_tracker import PriceTracker
-from backend.savings_plans import SavingsPlanEngine, compute_next_execution_date, compute_upcoming_dates
 from backend.server import app
 from backend.storage import StorageManager
 
@@ -83,58 +82,6 @@ def test_price_tracker_freecryptoapi_and_history(tmp_path):
     assert hist[1]["priceEur"] == 35500.0
 
 
-def test_savings_plan_schedule_and_multicurrency_execution(tmp_path):
-    db_file = str(tmp_path / "savings.db")
-    st = StorageManager(db_path=db_file)
-    tracker = PriceTracker(st)
-    tracker.fx_rates = {"EUR": 1.0, "USD": 1.10, "CHF": 0.90, "GBP": 0.85}
-    tracker._fx_updated_at = 9999999999.0
-    tracker.latest_prices["ETH"] = {"symbol": "ETH", "eur": 3000.0, "usd": 3300.0, "source": "Test"}
-
-    engine = SavingsPlanEngine(st, tracker)
-
-    plan = st.upsert_savings_plan(
-        {
-            "id": "plan_chf_1",
-            "name": "ETH Schweiz Sparplan",
-            "asset": "ETH",
-            "amount": 90.0,
-            "currency": "CHF",
-            "frequency": "monthly",
-            "executionDay": 15,
-            "startDate": "2026-01-01",
-            "exchange": "SwissBorg",
-            "feePercent": 1.0,
-            "feeFixed": 0.0,
-            "active": True,
-            "autoRecordToLedger": True,
-        }
-    )
-
-    nxt = compute_next_execution_date(plan, from_date=date(2026, 1, 1))
-    assert nxt == date(2026, 1, 15)
-    upcoming = compute_upcoming_dates(plan, count=3)
-    assert upcoming == ["2026-01-15", "2026-02-15", "2026-03-15"]
-
-    # Execute plan: 90 CHF / 0.90 = 100 EUR gross; 1% fee = 1 EUR -> 99 EUR net -> 99 / 3000 = 0.033 ETH
-    exe = asyncio.run(engine.execute_plan("plan_chf_1", override_price_eur=3000.0))
-    assert exe["eurAmount"] == pytest.approx(100.0, rel=1e-4)
-    assert exe["feeEur"] == pytest.approx(1.0, rel=1e-4)
-    assert exe["assetAmount"] == pytest.approx(0.033, rel=1e-4)
-    assert exe["txId"] is not None
-
-    # Auto-ledger BUY transaction created
-    txs = st.get_transactions()
-    assert len(txs) == 1
-    assert txs[0]["type"] == "BUY"
-    assert txs[0]["asset"] == "ETH"
-    assert txs[0]["amount"] == pytest.approx(0.033, rel=1e-4)
-
-    stats = engine.get_plan_with_stats(st.get_savings_plan("plan_chf_1"))["stats"]
-    assert stats["executionCount"] == 1
-    assert stats["totalInvestedEur"] == pytest.approx(100.0, rel=1e-4)
-
-
 def test_fastapi_endpoints():
     client = TestClient(app)
 
@@ -159,7 +106,7 @@ def test_fastapi_endpoints():
 
     r_ver = client.get("/api/version")
     assert r_ver.status_code == 200
-    assert r_ver.json()["version"] == "2.2.2"
+    assert r_ver.json()["version"] == "2.3.0"
 
     import logging
     logging.getLogger("Kryptotracker.test").error("Test-Fehlermeldung für Diagnose-Log")

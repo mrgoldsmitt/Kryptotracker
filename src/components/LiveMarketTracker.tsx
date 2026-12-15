@@ -442,9 +442,24 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
   const sortDir: SortDirection = rawSortOrder === 'asc' ? 'ascending' : 'descending';
   const activeFilterCount = useMemo(() => countActiveCustomFilters(filters), [filters]);
 
+  const filteredHistoryTxs = useMemo(() => {
+    const allowedSyms = new Set(sortedCoins.map((c) => c.symbol.trim().toUpperCase()));
+    const exSet = new Set(filters.selectedExchanges);
+    return transactions.filter((tx) => {
+      const sym = tx.asset.trim().toUpperCase();
+      if (!allowedSyms.has(sym)) return false;
+      if (exSet.size > 0) {
+        const ex = (tx.exchange || 'Unbekannt').trim();
+        const normEx = ex.startsWith('Ledger Live') ? 'Ledger Live' : ex;
+        if (!exSet.has(normEx)) return false;
+      }
+      return true;
+    });
+  }, [transactions, sortedCoins, filters.selectedExchanges]);
+
   const portfolioSeries = useMemo(
-    () => buildPortfolioHistorySeries(transactions, priceHistories, effectivePrices, selectedRange),
-    [transactions, priceHistories, effectivePrices, selectedRange]
+    () => buildPortfolioHistorySeries(filteredHistoryTxs, priceHistories, effectivePrices, selectedRange),
+    [filteredHistoryTxs, priceHistories, effectivePrices, selectedRange]
   );
 
   const chartStats = useMemo(() => {

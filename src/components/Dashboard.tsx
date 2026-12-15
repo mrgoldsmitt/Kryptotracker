@@ -15,8 +15,13 @@ import {
   Eye,
   ChevronDown,
   FilePlus2,
+  SlidersHorizontal,
 } from 'lucide-react';
+import type { Transaction } from '../utils/db';
 import type { TaxCalculationResult } from '../utils/fifoEngine';
+import type { CoinPrices } from '../utils/priceService';
+import type { PortfolioFilters } from '../utils/portfolioUtils';
+import { PortfolioHistoryCard } from './PortfolioHistoryCard';
 
 interface DashboardProps {
   calcResult: TaxCalculationResult | null;
@@ -24,6 +29,12 @@ interface DashboardProps {
   totalPortfolioEur: number;
   totalPortfolioUsd: number;
   pricesLoading: boolean;
+  transactions: Transaction[];
+  prices: CoinPrices;
+  filters: PortfolioFilters;
+  visibleAssets: Set<string>;
+  onOpenFilters?: () => void;
+  onOpenLivePortfolio?: () => void;
   onNavigateToTransaction?: (txId: string) => void;
   onCorrectGap?: (prefill: { asset: string; amount: number; exchange: string; timestamp: string }) => void;
 }
@@ -34,6 +45,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   totalPortfolioEur,
   totalPortfolioUsd,
   pricesLoading,
+  transactions,
+  prices,
+  filters,
+  visibleAssets,
+  onOpenFilters,
+  onOpenLivePortfolio,
   onNavigateToTransaction,
   onCorrectGap,
 }) => {
@@ -168,7 +185,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const limitLimit = year >= 2024 ? 1000 : 600;
   const isAboveLimit = totalTaxableGains >= limitLimit;
   const totalOtherIncome = totalStakingIncome + totalAirdropIncome;
-  const activeHoldingCount = yearEndBalances.length;
+  const filteredYearEndBalances = React.useMemo(
+    () => yearEndBalances.filter((b) => visibleAssets.has(b.asset.trim().toUpperCase())),
+    [yearEndBalances, visibleAssets]
+  );
+  const activeHoldingCount = filteredYearEndBalances.length;
+  const hiddenHoldingCount = Math.max(0, yearEndBalances.length - filteredYearEndBalances.length);
 
   return (
     <div className="space-y-6">
@@ -302,25 +324,49 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Main content grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Portfoliostand und Haltefristen */}
+        {/* Left: Live-Portfolio Verlauf + Portfoliostand und Haltefristen */}
         <div className="lg:col-span-2 space-y-6">
+          <PortfolioHistoryCard
+            transactions={transactions}
+            prices={prices}
+            filters={filters}
+            visibleAssets={visibleAssets}
+            onOpenFilters={onOpenFilters}
+            onOpenLivePortfolio={onOpenLivePortfolio}
+          />
+
           <div className="lt-card rounded-2xl p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h3 className="font-display text-base sm:text-lg font-bold lt-heading flex items-center gap-2">
                 <ShieldCheck size={18} className="lt-primary-text shrink-0" /> Jahresendbestände &amp; Haltefristen (zum 31.12.{year})
               </h3>
-              <span className="lt-badge-info px-2.5 py-1 rounded-lg text-[11px] font-semibold">
-                {fifoMode === 'wallet' ? 'Wallet-bezogenes FIFO (BMF 2025)' : 'Gesamtbestand-FIFO'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {hiddenHoldingCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenFilters}
+                    className="lt-btn-secondary px-2.5 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                    title="Filter in der Seitenleiste anpassen"
+                  >
+                    <SlidersHorizontal size={11} />
+                    {hiddenHoldingCount} ausgeblendet
+                  </button>
+                )}
+                <span className="lt-badge-info px-2.5 py-1 rounded-lg text-[11px] font-semibold">
+                  {fifoMode === 'wallet' ? 'Wallet-bezogenes FIFO (BMF 2025)' : 'Gesamtbestand-FIFO'}
+                </span>
+              </div>
             </div>
 
             {activeHoldingCount === 0 ? (
               <p className="text-sm lt-muted font-display py-6 text-center">
-                Keine Bestände zum Jahresende vorhanden.
+                {yearEndBalances.length > 0
+                  ? 'Alle Bestände sind durch die aktiven Filter ausgeblendet.'
+                  : 'Keine Bestände zum Jahresende vorhanden.'}
               </p>
             ) : (
               <div className="space-y-4">
-                {yearEndBalances.map((balance) => {
+                {filteredYearEndBalances.map((balance) => {
                   const totalLotAmount = balance.amount;
                   const taxFreeLotAmount = balance.lots
                     .filter((l) => l.isTaxFree)

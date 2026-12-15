@@ -33,56 +33,6 @@ export interface NetworkInfo {
   version: string;
 }
 
-export interface SavingsPlanStats {
-  executionCount: number;
-  totalInvestedEur: number;
-  totalFeesEur: number;
-  totalAssetAmount: number;
-  avgBuyPriceEur: number;
-  currentPriceEur: number;
-  currentValueEur: number;
-  pnlEur: number;
-  pnlPercent: number;
-  monthlyEquivalentEur: number;
-  nextExecutionDate: string | null;
-  upcomingDates: string[];
-}
-
-export interface SavingsPlan {
-  id: string;
-  name: string;
-  asset: string;
-  amount: number;
-  currency: 'EUR' | 'USD' | 'CHF' | 'GBP';
-  frequency: 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'quarterly';
-  executionDay: number;
-  startDate: string;
-  endDate?: string | null;
-  exchange: string;
-  feePercent: number;
-  feeFixed: number;
-  active: boolean;
-  autoRecordToLedger: boolean;
-  lastExecutedAt?: string | null;
-  createdAt?: string;
-  stats?: SavingsPlanStats;
-}
-
-export interface SavingsExecution {
-  id: string;
-  planId: string;
-  executedAt: string;
-  fiatAmount: number;
-  currency: string;
-  fxRateToEur: number;
-  eurAmount: number;
-  feeEur: number;
-  asset: string;
-  assetPriceEur: number;
-  assetAmount: number;
-  txId?: string | null;
-}
-
 export interface ExchangeFieldMeta {
   key: string;
   label: string;
@@ -242,36 +192,6 @@ export const BackendAPI = {
       method: 'PUT',
       body: JSON.stringify({ watchlist }),
     }),
-
-  getSavingsPlans: () =>
-    apiJson<{ plans: SavingsPlan[]; fxRates: Record<string, number> }>('/api/savings-plans'),
-
-  createSavingsPlan: (plan: Omit<SavingsPlan, 'id' | 'stats' | 'createdAt' | 'lastExecutedAt'>) =>
-    apiJson<{ plan: SavingsPlan }>('/api/savings-plans', {
-      method: 'POST',
-      body: JSON.stringify(plan),
-    }),
-
-  updateSavingsPlan: (id: string, plan: Omit<SavingsPlan, 'id' | 'stats' | 'createdAt' | 'lastExecutedAt'>) =>
-    apiJson<{ plan: SavingsPlan }>(`/api/savings-plans/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(plan),
-    }),
-
-  deleteSavingsPlan: (id: string) =>
-    apiJson<{ deleted: boolean }>(`/api/savings-plans/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-
-  executeSavingsPlan: (id: string, priceEur?: number) =>
-    apiJson<{ execution: SavingsExecution; plan: SavingsPlan | null }>(
-      `/api/savings-plans/${encodeURIComponent(id)}/execute`,
-      {
-        method: 'POST',
-        body: JSON.stringify(priceEur ? { priceEur } : {}),
-      }
-    ),
-
-  getSavingsExecutions: (id: string) =>
-    apiJson<{ executions: SavingsExecution[] }>(`/api/savings-plans/${encodeURIComponent(id)}/executions`),
 
   getLogs: (level: string = 'ALL', limit: number = 200) =>
     apiJson<{ entries: AppLogEntry[]; logFile: string | null; version: string }>(

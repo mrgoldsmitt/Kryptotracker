@@ -24,7 +24,6 @@ from backend import APP_VERSION
 from backend.exchange_sync import ExchangeSyncService
 from backend.log_buffer import get_log_file_path, install_backend_log_handler
 from backend.price_tracker import PriceTracker
-from backend.savings_plans import SavingsPlanEngine
 from backend.storage import StorageManager, get_base_dir
 
 log_handler = install_backend_log_handler()
@@ -71,7 +70,6 @@ def _get_frontend_dir() -> str:
 # Global service instances
 storage = StorageManager()
 price_tracker = PriceTracker(storage)
-savings_engine = SavingsPlanEngine(storage, price_tracker)
 exchange_sync = ExchangeSyncService(storage, price_tracker)
 connected_websockets: List[WebSocket] = []
 
@@ -116,15 +114,12 @@ def _start_mdns(port: int):
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
     price_task = asyncio.create_task(price_tracker.run_loop())
-    savings_task = asyncio.create_task(savings_engine.run_scheduler_loop())
     zc, zc_info = _start_mdns(get_active_port())
     try:
         yield
     finally:
         price_tracker.stop()
-        savings_engine.stop()
         price_task.cancel()
-        savings_task.cancel()
         if zc and zc_info:
             try:
                 zc.unregister_service(zc_info)
@@ -378,80 +373,6 @@ async def api_set_watchlist(payload: Dict[str, Any] = Body(...)):
     updated = price_tracker.set_watchlist(symbols)
     await price_tracker.refresh_prices(extra_symbols=updated)
     return {"watchlist": updated, "prices": price_tracker.latest_prices}
-
-
-# --- Savings Plans (Sparpläne / DCA) ---
-
-
-class SavingsPlanPayload(BaseModel):
-    name: str
-    asset: str
-    amount: float
-    currency: str = "EUR"
-    frequency: str = "monthly"
-    executionDay: int = 1
-    startDate: str
-    endDate: Optional[str] = None
-    exchange: str = "Sparplan"
-    feePercent: float = 0.0
-    feeFixed: float = 0.0
-    active: bool = True
-    autoRecordToLedger: bool = True
-
-
-@app.get("/api/savings-plans")
-async def api_list_savings_plans():
-    return {"plans": savings_engine.list_plans_with_stats(), "fxRates": price_tracker.fx_rates}
-
-
-@app.post("/api/savings-plans")
-async def api_create_savings_plan(payload: SavingsPlanPayload):
-    plan_data = payload.model_dump()
-    plan_data["id"] = f"plan_{uuid.uuid4().hex[:10]}"
-    plan_data["createdAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    saved = storage.upsert_savings_plan(plan_data)
-    await price_tracker.refresh_prices([saved["asset"]])
-    return {"plan": savings_engine.get_plan_with_stats(saved)}
-
-
-@app.put("/api/savings-plans/{plan_id}")
-async def api_update_savings_plan(plan_id: str, payload: SavingsPlanPayload):
-    existing = storage.get_savings_plan(plan_id)
-    if not existing:
-        raise HTTPException(status_code=404, detail="Sparplan nicht gefunden.")
-    plan_data = payload.model_dump()
-    plan_data["id"] = plan_id
-    plan_data["createdAt"] = existing["createdAt"]
-    plan_data["lastExecutedAt"] = existing.get("lastExecutedAt")
-    saved = storage.upsert_savings_plan(plan_data)
-    return {"plan": savings_engine.get_plan_with_stats(saved)}
-
-
-@app.delete("/api/savings-plans/{plan_id}")
-async def api_delete_savings_plan(plan_id: str):
-    deleted = storage.delete_savings_plan(plan_id)
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Sparplan nicht gefunden.")
-    return {"deleted": True}
-
-
-@app.post("/api/savings-plans/{plan_id}/execute")
-async def api_execute_savings_plan(plan_id: str, body: Optional[Dict[str, Any]] = Body(default=None)):
-    override_price = body.get("priceEur") if isinstance(body, dict) else None
-    try:
-        execution = await savings_engine.execute_plan(plan_id, override_price_eur=override_price)
-        plan = storage.get_savings_plan(plan_id)
-        return {
-            "execution": execution,
-            "plan": savings_engine.get_plan_with_stats(plan) if plan else None,
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@app.get("/api/savings-plans/{plan_id}/executions")
-async def api_get_plan_executions(plan_id: str):
-    return {"executions": storage.get_savings_executions(plan_id)}
 
 
 # --- Free Read-Only Exchange API Sync ---
