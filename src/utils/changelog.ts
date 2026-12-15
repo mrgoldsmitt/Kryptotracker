@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.2.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,15 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.2.1',
+    date: '2026-12-15',
+    title: 'Automatischer Serverzeit-Abgleich für Börsen-APIs',
+    highlights: [
+      'Bitvavo (/v2/time), Binance (/api/v3/time) und Coinbase (/v2/time) gleichen vor signierten Anfragen automatisch die Serverzeit ab, sodass lokale Windows-Uhrabweichungen keine HTTP-403-Zeitfensterfehler mehr auslösen.',
+      'Bitvavo-Access-Window auf 60 Sekunden und Binance recvWindow auf 30 Sekunden erhöht.',
+    ],
+  },
   {
     version: '2.2.0',
     date: '2026-12-15',

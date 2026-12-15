@@ -229,17 +229,34 @@ class BitvavoConnector:
         self.api_key = api_key.strip()
         self.api_secret = api_secret.strip()
         self.fx_rates = fx_rates
+        self._time_offset_ms: Optional[int] = None
+
+    async def _sync_time_offset(self, client: httpx.AsyncClient) -> int:
+        if self._time_offset_ms is not None:
+            return self._time_offset_ms
+        try:
+            resp = await client.get(f"{self.BASE_URL}/v2/time", timeout=10.0)
+            if resp.status_code < 400:
+                server_ms = int(resp.json().get("time", 0))
+                if server_ms > 0:
+                    self._time_offset_ms = server_ms - int(time.time() * 1000)
+                    return self._time_offset_ms
+        except Exception as e:
+            logger.debug("Bitvavo /v2/time Abruf fehlgeschlagen, nutze lokale Zeit: %s", e)
+        self._time_offset_ms = 0
+        return 0
 
     async def _get(self, client: httpx.AsyncClient, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
         query = urllib.parse.urlencode(params) if params else ""
         full_path = f"{path}?{query}" if query else path
-        ts_ms = str(int(time.time() * 1000))
+        offset_ms = await self._sync_time_offset(client)
+        ts_ms = str(int(time.time() * 1000) + offset_ms)
         sig = sign_bitvavo_request(self.api_secret, ts_ms, "GET", full_path, "")
         headers = {
             "Bitvavo-Access-Key": self.api_key,
             "Bitvavo-Access-Timestamp": ts_ms,
             "Bitvavo-Access-Signature": sig,
-            "Bitvavo-Access-Window": "10000",
+            "Bitvavo-Access-Window": "60000",
         }
         resp = await client.get(f"{self.BASE_URL}{full_path}", headers=headers, timeout=20.0)
         if resp.status_code >= 400:
@@ -500,13 +517,19 @@ class BitpandaConnector:
 # ---------------------------------------------------------------------------
 
 
-def build_coinbase_cdp_jwt(api_key_name: str, private_key_pem: str, method: str, request_path: str) -> str:
+def build_coinbase_cdp_jwt(
+    api_key_name: str,
+    private_key_pem: str,
+    method: str,
+    request_path: str,
+    now_epoch: Optional[int] = None,
+) -> str:
     import jwt
     from cryptography.hazmat.primitives import serialization
 
     pem_clean = private_key_pem.strip().replace("\\n", "\n")
     private_key = serialization.load_pem_private_key(pem_clean.encode("utf-8"), password=None)
-    now = int(time.time())
+    now = int(now_epoch) if now_epoch is not None else int(time.time())
     path_only = request_path.split("?", 1)[0]
     uri = f"{method.upper()} api.coinbase.com{path_only}"
     payload = {
@@ -531,9 +554,28 @@ class CoinbaseConnector:
         self.api_key = api_key.strip()
         self.api_secret = api_secret.strip()
         self.fx_rates = fx_rates
+        self._time_offset_s: Optional[int] = None
+
+    async def _sync_time_offset(self, client: httpx.AsyncClient) -> int:
+        if self._time_offset_s is not None:
+            return self._time_offset_s
+        try:
+            resp = await client.get(f"{self.BASE_URL}/v2/time", timeout=10.0)
+            if resp.status_code < 400:
+                server_s = int((resp.json().get("data") or {}).get("epoch", 0))
+                if server_s > 0:
+                    self._time_offset_s = server_s - int(time.time())
+                    return self._time_offset_s
+        except Exception as e:
+            logger.debug("Coinbase /v2/time Abruf fehlgeschlagen, nutze lokale Zeit: %s", e)
+        self._time_offset_s = 0
+        return 0
 
     async def _get(self, client: httpx.AsyncClient, path_with_query: str) -> Dict[str, Any]:
-        token = build_coinbase_cdp_jwt(self.api_key, self.api_secret, "GET", path_with_query)
+        offset_s = await self._sync_time_offset(client)
+        token = build_coinbase_cdp_jwt(
+            self.api_key, self.api_secret, "GET", path_with_query, now_epoch=int(time.time()) + offset_s
+        )
         headers = {
             "Authorization": f"Bearer {token}",
             "CB-VERSION": "2024-01-01",
@@ -665,11 +707,28 @@ class BinanceConnector:
         self.extra_symbols = [
             normalize_asset(s) for s in (extra_symbols or "").split(",") if s.strip()
         ]
+        self._time_offset_ms: Optional[int] = None
+
+    async def _sync_time_offset(self, client: httpx.AsyncClient) -> int:
+        if self._time_offset_ms is not None:
+            return self._time_offset_ms
+        try:
+            resp = await client.get(f"{self.BASE_URL}/api/v3/time", timeout=10.0)
+            if resp.status_code < 400:
+                server_ms = int(resp.json().get("serverTime", 0))
+                if server_ms > 0:
+                    self._time_offset_ms = server_ms - int(time.time() * 1000)
+                    return self._time_offset_ms
+        except Exception as e:
+            logger.debug("Binance /api/v3/time Abruf fehlgeschlagen, nutze lokale Zeit: %s", e)
+        self._time_offset_ms = 0
+        return 0
 
     async def _get_signed(self, client: httpx.AsyncClient, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
         q = dict(params or {})
-        q["timestamp"] = int(time.time() * 1000)
-        q["recvWindow"] = 10000
+        offset_ms = await self._sync_time_offset(client)
+        q["timestamp"] = int(time.time() * 1000) + offset_ms
+        q["recvWindow"] = 30000
         query_string = urllib.parse.urlencode(q, doseq=True)
         signature = sign_binance_query(self.api_secret, query_string)
         url = f"{self.BASE_URL}{path}?{query_string}&signature={signature}"

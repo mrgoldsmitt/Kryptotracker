@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.2.1 (2026-12-15)
+- **Automatischer Börsen-Serverzeit-Abgleich (`backend/exchange_sync.py`):** Bitvavo (`/v2/time`), Binance (`/api/v3/time`) und Coinbase (`/v2/time`) ermitteln automatisch den Zeitversatz zur lokalen PC-Uhr; zusätzlich `Bitvavo-Access-Window` auf `60000 ms` und Binance `recvWindow` auf `30000 ms` erhöht.
+
 ## v2.2.0 (2026-12-15)
 - **Kostenlose Read-Only Börsen-APIs (`backend/exchange_sync.py`, Tab „Börsen-API Sync“):**
   - **Bitvavo:** Offizielle API v2 (`GET /v2/account/history`, HMAC-SHA256) für Käufe, Verkäufe, Staking, Ein- und Auszahlungen.

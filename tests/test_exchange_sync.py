@@ -40,38 +40,41 @@ def test_bitvavo_signing_and_history_mapping():
 
     conn = BitvavoConnector("key", "secret123", {"EUR": 1.0, "USD": 1.10})
     mock_client = AsyncMock()
-    mock_client.get.return_value = _mock_resp(
-        {
-            "items": [
-                {
-                    "transactionId": "bv-1",
-                    "executedAt": "2026-03-01T10:00:00.000Z",
-                    "type": "buy",
-                    "sentCurrency": "EUR",
-                    "sentAmount": "100.00",
-                    "receivedCurrency": "BTC",
-                    "receivedAmount": "0.00125",
-                    "feesAmount": "0.25",
-                    "feesCurrency": "EUR",
-                },
-                {
-                    "transactionId": "bv-2",
-                    "executedAt": "2026-03-02T10:00:00.000Z",
-                    "type": "staking",
-                    "receivedCurrency": "SOL",
-                    "receivedAmount": "0.05",
-                },
-                {
-                    "transactionId": "bv-fiat",
-                    "executedAt": "2026-03-02T11:00:00.000Z",
-                    "type": "deposit",
-                    "receivedCurrency": "EUR",
-                    "receivedAmount": "200.00",
-                },
-            ],
-            "totalPages": 1,
-        }
-    )
+    mock_client.get.side_effect = [
+        _mock_resp({"time": 1797371045000}),
+        _mock_resp(
+            {
+                "items": [
+                    {
+                        "transactionId": "bv-1",
+                        "executedAt": "2026-03-01T10:00:00.000Z",
+                        "type": "buy",
+                        "sentCurrency": "EUR",
+                        "sentAmount": "100.00",
+                        "receivedCurrency": "BTC",
+                        "receivedAmount": "0.00125",
+                        "feesAmount": "0.25",
+                        "feesCurrency": "EUR",
+                    },
+                    {
+                        "transactionId": "bv-2",
+                        "executedAt": "2026-03-02T10:00:00.000Z",
+                        "type": "staking",
+                        "receivedCurrency": "SOL",
+                        "receivedAmount": "0.05",
+                    },
+                    {
+                        "transactionId": "bv-fiat",
+                        "executedAt": "2026-03-02T11:00:00.000Z",
+                        "type": "deposit",
+                        "receivedCurrency": "EUR",
+                        "receivedAmount": "200.00",
+                    },
+                ],
+                "totalPages": 1,
+            }
+        ),
+    ]
 
     txs = asyncio.run(conn.fetch_transactions(mock_client))
     assert len(txs) == 2
@@ -144,6 +147,7 @@ def test_coinbase_cdp_jwt_and_transactions_mapping():
     conn = CoinbaseConnector("organizations/org1/apiKeys/key1", pem, {"EUR": 1.0, "USD": 1.10})
     mock_client = AsyncMock()
     mock_client.get.side_effect = [
+        _mock_resp({"data": {"iso": "2026-12-15T21:44:05Z", "epoch": 1797371045}}),
         _mock_resp(
             {
                 "data": [
@@ -202,6 +206,8 @@ def test_binance_signing_and_sync_mapping():
     mock_client = AsyncMock()
 
     async def fake_get(url, headers=None, timeout=20.0):
+        if "/api/v3/time" in url:
+            return _mock_resp({"serverTime": 1797371045000})
         if "/api/v3/account" in url:
             return _mock_resp({"balances": [{"asset": "BTC", "free": "0.01", "locked": "0"}]})
         if "/sapi/v1/capital/deposit/hisrec" in url:
