@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.1.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,16 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.1.1',
+    date: '2026-12-15',
+    title: 'Nativer Windows System-Tray-Modus (Feedbackhub-Stil)',
+    highlights: [
+      'Kryptotracker läuft standardmäßig dauerhaft im Windows-System-Tray (64-Bit-sicher über natives Win32 Shell_NotifyIconW inkl. TaskbarCreated-Wiederherstellung) und öffnet die Oberfläche direkt im Browser.',
+      'Tray-Kontextmenü: Im Browser öffnen, LAN-URL kopieren, Kurse aktualisieren und sauber beenden; Linksklick/Doppelklick öffnet die App.',
+      'Stiller Hintergrundstart über --headless (Autostart / Start_Hintergrunddienst.vbs); optionales Desktop-Fenster weiter über --window verfügbar.',
+    ],
+  },
   {
     version: '2.1.0',
     date: '2026-12-15',

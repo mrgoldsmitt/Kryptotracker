@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.1.1 (2026-12-15)
+- **Windows System-Tray-Modus (Feedbackhub-Stil):** `Kryptotracker.exe` läuft nun standardmäßig dauerhaft im Windows-System-Tray (nativer 64-Bit-Win32-Tray mit `Shell_NotifyIconW`, automatischer Explorer-Neustart-Wiederherstellung, eigenem Kryptotracker-Icon, Browser-Öffnung per Klick sowie Kontextmenü zum Öffnen, LAN-URL kopieren, Kurse aktualisieren und Beenden; `--headless` für stillen Autostart, `--window` optional für natives WebView2-Fenster).
+
 ## v2.1.0 (2026-12-15)
 - **Live-Portfolio im CoinMarketCap-Stil:** Statt einzelner Watchlist-Coins zeigt der Bereich „Live-Portfolio“ nun den Echtzeit-Gesamtwert des eigenen Portfolios (inkl. 24h-Veränderung, FIFO-Einstandswert & Gesamt-GuV) sowie einen interaktiven historischen Portfolio-Verlaufschart (`24H` bis `ALLE` / bis zu 2000 Tage).
 - **Portfolio-Coins & Sparklines:** Aufgeschlüsselte Tabelle aller im Portfolio vorhandenen Coins mit Mini-Verlaufskurve (Sparkline), Börsen-/Wallet-Aufschlüsselung und aufklappbarem historischen Einzelcoin-Chart inkl. CSV-Export.

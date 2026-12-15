@@ -1,7 +1,7 @@
 ; Inno Setup 6 Script for Kryptotracker (Windows 10 / 11)
 
 #define MyAppName "Kryptotracker"
-#define MyAppVersion "2.1.0"
+#define MyAppVersion "2.1.1"
 #define MyAppPublisher "mrgoldsmitt"
 #define MyAppURL "https://github.com/mrgoldsmitt/Kryptotracker"
 #define MyAppExeName "Kryptotracker.exe"
