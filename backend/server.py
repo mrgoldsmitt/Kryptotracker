@@ -438,6 +438,34 @@ if os.path.exists(assets_sub):
     app.mount("/assets", StaticFiles(directory=assets_sub), name="assets")
 
 
+@app.get("/sw.js")
+async def serve_service_worker():
+    sw_file = os.path.join(frontend_dir, "sw.js")
+    if os.path.exists(sw_file):
+        return FileResponse(
+            sw_file,
+            media_type="application/javascript",
+            headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+        )
+    raise HTTPException(status_code=404, detail="sw.js not found")
+
+
+@app.get("/manifest.json")
+async def serve_manifest():
+    manifest_file = os.path.join(frontend_dir, "manifest.json")
+    if os.path.exists(manifest_file):
+        return FileResponse(manifest_file, media_type="application/manifest+json")
+    raise HTTPException(status_code=404, detail="manifest.json not found")
+
+
+@app.get("/manifest-light.json")
+async def serve_manifest_light():
+    manifest_file = os.path.join(frontend_dir, "manifest-light.json")
+    if os.path.exists(manifest_file):
+        return FileResponse(manifest_file, media_type="application/manifest+json")
+    raise HTTPException(status_code=404, detail="manifest-light.json not found")
+
+
 @app.get("/{full_path:path}", response_class=HTMLResponse)
 async def serve_spa(full_path: str):
     if full_path.startswith("api/") or full_path.startswith("ws/"):
