@@ -516,20 +516,20 @@ export const App: React.FC = () => {
   const activeThemeMeta = getThemeMeta(theme);
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col">
       {/* Top Navbar (Lerntoolbox App Header) */}
-      <header className="lt-header sticky top-0 z-40 no-print">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+      <header className="lt-header sticky top-0 z-40 w-full no-print">
+        <div className="max-w-7xl w-full mx-auto px-2.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
           {/* Logo & Brand */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink">
             <div
-              className="rounded-xl p-2 shadow-sm"
+              className="rounded-xl p-1.5 sm:p-2 shadow-sm shrink-0"
               style={{ backgroundColor: 'var(--primary)', color: '#ffffff' }}
             >
-              <Link size={18} className="sm:size-5" />
+              <Link size={16} className="sm:size-5" />
             </div>
-            <div>
-              <h1 className="font-display text-sm sm:text-base md:text-lg font-bold lt-heading tracking-tight leading-none">
+            <div className="min-w-0">
+              <h1 className="font-display text-sm sm:text-base md:text-lg font-bold lt-heading tracking-tight leading-none truncate">
                 Kryptotracker
               </h1>
               <span className="text-[11px] font-medium lt-muted hidden sm:block mt-0.5">
@@ -539,9 +539,9 @@ export const App: React.FC = () => {
           </div>
 
           {/* Center Controls: Tax Year & FIFO Mode */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 lt-input rounded-lg px-2 sm:px-3 py-1.5">
-              <Calendar size={14} className="lt-muted shrink-0" />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 lt-input rounded-lg px-1.5 sm:px-3 py-1 sm:py-1.5">
+              <Calendar size={13} className="lt-muted shrink-0 hidden min-[390px]:block" />
               <span className="text-xs font-semibold lt-muted hidden md:inline">Steuerjahr:</span>
               <select
                 value={selectedYear}
@@ -574,13 +574,13 @@ export const App: React.FC = () => {
             </button>
           </div>
 
-          {/* Right Controls: LAN Access, Theme Switcher & User */}
-          <div className="flex items-center gap-2">
+          {/* Right Controls: LAN Access (Desktop), Theme Switcher, User & Filter Drawer */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handleOpenLanModal}
               title="LAN-Netzwerkzugriff & QR-Code"
-              className="lt-btn-secondary flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs"
+              className="hidden sm:flex lt-btn-secondary items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs"
             >
               <Wifi size={14} className="lt-primary-text" />
               <span className="hidden lg:inline">LAN</span>
@@ -593,7 +593,7 @@ export const App: React.FC = () => {
                 title={`Design wechseln (Aktuell: ${activeThemeMeta.label})`}
                 aria-label={`Design wechseln – aktuell ${activeThemeMeta.label}`}
                 aria-expanded={isThemeMenuOpen}
-                className="lt-btn-secondary flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs"
+                className="lt-btn-secondary flex items-center gap-1.5 rounded-lg p-1.5 sm:px-2.5 sm:py-1.5 text-xs"
               >
                 {renderThemeIcon(theme)}
                 <span className="hidden md:inline">{activeThemeMeta.shortLabel}</span>
@@ -633,7 +633,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsUserModalOpen(true)}
-              className="lt-btn-secondary flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs"
+              className="hidden sm:flex lt-btn-secondary items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs"
               title="Nutzerprofil anpassen"
             >
               <User size={14} />
@@ -647,7 +647,7 @@ export const App: React.FC = () => {
               aria-expanded={isFilterDrawerOpen}
               aria-label="Filter-Seitenleiste öffnen"
               title="Filter & Sortierung (Seitenleiste)"
-              className="lt-btn-secondary kt-burger-btn rounded-lg px-2.5 py-1.5 text-xs cursor-pointer"
+              className="lt-btn-secondary kt-burger-btn rounded-lg p-1.5 sm:px-2.5 sm:py-1.5 text-xs cursor-pointer"
             >
               <Menu size={16} />
               {activeFilterCount > 0 && <span className="kt-burger-dot" aria-hidden="true" />}
@@ -657,9 +657,9 @@ export const App: React.FC = () => {
       </header>
 
       {/* Main Shell */}
-      <main className="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-6 pb-24 sm:pb-6 space-y-6">
+      <main className="flex-grow max-w-7xl w-full mx-auto px-2.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 sm:pb-6 space-y-4 sm:space-y-6 overflow-x-clip">
         {/* Navigation Bar (Desktop Tabs + Action Buttons; Mobile Tabs live in bottom dock) */}
-        <div className="lt-nav-bar p-2.5 sm:p-3 flex flex-row gap-3 justify-between items-center no-print">
+        <div className="lt-nav-bar p-2 sm:p-3 flex flex-row gap-2 sm:gap-3 justify-between items-center no-print min-w-0">
           <div className="hidden sm:flex sm:flex-wrap gap-2 w-auto">
             {[
               { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Dashboard', icon: Layers },
@@ -691,7 +691,10 @@ export const App: React.FC = () => {
               );
             })}
           </div>
-          <span className="sm:hidden text-xs font-semibold lt-heading pl-1">
+          <span
+            className="sm:hidden text-sm font-bold pl-1.5 truncate"
+            style={{ color: 'var(--nav-text)' }}
+          >
             {activeTab === 'dashboard'
               ? 'Dashboard'
               : activeTab === 'market'

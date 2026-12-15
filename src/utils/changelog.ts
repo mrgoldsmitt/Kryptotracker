@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.2';
+export const APP_VERSION = '2.3.3';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,16 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.3.3',
+    date: '2026-12-15',
+    title: 'Saubere Smartphone-Ansicht & aufklappbarer Steuerhinweis im Dashboard',
+    highlights: [
+      'Kompakter, exakt auf Smartphone-Breite zugeschnittener Kopfbereich ohne horizontales Überlaufen (strict 100vw Viewport-Containment).',
+      'Mobile Bereichsüberschrift in der Navigationsleiste nutzt nun Weiß (var(--nav-text)) statt Schwarz auf blauem Hintergrund.',
+      'Großes Steuerhinweis-Banner im Dashboard entfernt und als kompaktes aufklappbares „i“-Symbol direkt an der Karte „Portfolio-Gesamtwert“ integriert.',
+    ],
+  },
   {
     version: '2.3.2',
     date: '2026-12-15',

@@ -57,6 +57,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const [ignoredGaps, setIgnoredGaps] = React.useState<Set<string>>(new Set());
   const [showIgnored, setShowIgnored] = React.useState(false);
+  const [showTaxNotice, setShowTaxNotice] = React.useState(false);
 
   React.useEffect(() => {
     try {
@@ -191,50 +192,38 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const activeHoldingCount = filteredYearEndBalances.length;
   const hiddenHoldingCount = Math.max(0, yearEndBalances.length - filteredYearEndBalances.length);
 
+  const hasTaxNotice = totalTaxableGains < 0 || totalTaxableGains > 0;
+  const taxNoticeTone =
+    totalTaxableGains < 0
+      ? 'lt-badge-info'
+      : isAboveLimit
+        ? 'lt-badge-danger'
+        : 'lt-badge-success';
+
   return (
-    <div className="space-y-6">
-      {/* Realized Loss Info Alert */}
-      {totalTaxableGains < 0 && (
-        <div className="lt-badge-info flex items-start gap-3 rounded-2xl p-4 text-sm leading-relaxed">
-          <Info size={18} className="shrink-0 mt-0.5" />
-          <div>
-            <span className="font-semibold">Realisierte Verluste steuerlich sichern:</span> Sie haben im Kalenderjahr {year} einen Netto-Verlust von{' '}
-            <strong>€{Math.abs(totalTaxableGains).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> aus privaten Veräußerungsgeschäften (§ 23 EStG) erlitten.{' '}
-            Dieser Verlust kann mit zukünftigen Gewinnen aus privaten Veräußerungsgeschäften (<strong>Verlustvortrag</strong>) oder 1 Jahr rückwirkend (<strong>Verlustrücktrag</strong>) verrechnet werden (nicht jedoch mit Einkünften nach § 22 Nr. 3 EStG oder Arbeitslohn). Tragen Sie ihn in der <strong>Anlage SO</strong> ein!
-          </div>
-        </div>
-      )}
-
-      {/* Freigrenze Info Alert */}
-      {!isAboveLimit && totalTaxableGains > 0 && (
-        <div className="lt-badge-success flex items-start gap-3 rounded-2xl p-4 text-sm leading-relaxed">
-          <ShieldCheck size={18} className="shrink-0 mt-0.5" />
-          <div>
-            <span className="font-semibold">Steuerfreie Freigrenze unterschritten:</span> Ihre kurzfristigen Gewinne belaufen sich auf{' '}
-            <strong>€{totalTaxableGains.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> und liegen damit unter der Freigrenze von{' '}
-            <strong>€{limitLimit.toLocaleString('de-DE', { minimumFractionDigits: 2 })}</strong> (§ 23 Abs. 3 Satz 5 EStG). Sofern keine weiteren privaten Veräußerungsgewinne hinzukommen, bleibt der Gewinn steuerfrei.
-          </div>
-        </div>
-      )}
-
-      {isAboveLimit && (
-        <div className="lt-badge-danger flex items-start gap-3 rounded-2xl p-4 text-sm leading-relaxed">
-          <AlertTriangle size={18} className="shrink-0 mt-0.5" />
-          <div>
-            <span className="font-semibold">Freigrenze erreicht bzw. überschritten:</span> Ihre kurzfristigen Gewinne liegen mit{' '}
-            <strong>€{totalTaxableGains.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong> bei mindestens{' '}
-            <strong>€{limitLimit.toLocaleString('de-DE', { minimumFractionDigits: 2 })}</strong>. Da es sich um eine Freigrenze (keinen Freibetrag) handelt, ist der gesamte Veräußerungsgewinn zum persönlichen Einkommensteuersatz steuerpflichtig.
-          </div>
-        </div>
-      )}
-
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Grid widgets */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Portfolio-Gesamtwert Card */}
-        <div className="lt-card rounded-2xl p-5">
-          <div className="flex justify-between items-start mb-4">
-            <span className="text-xs font-semibold lt-muted tracking-wider uppercase">Portfolio-Gesamtwert</span>
-            <span className="lt-badge-info rounded-lg p-2">
+        <div className="lt-card rounded-2xl p-4 sm:p-5 min-w-0">
+          <div className="flex justify-between items-start gap-2 mb-4">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs font-semibold lt-muted tracking-wider uppercase truncate">
+                Portfolio-Gesamtwert
+              </span>
+              {hasTaxNotice && (
+                <button
+                  type="button"
+                  onClick={() => setShowTaxNotice((prev) => !prev)}
+                  aria-expanded={showTaxNotice}
+                  title="Steuerhinweis (§ 23 EStG) ein-/ausblenden"
+                  className={`${taxNoticeTone} rounded-full p-1 transition cursor-pointer shrink-0 hover:opacity-85`}
+                >
+                  <Info size={13} />
+                </button>
+              )}
+            </div>
+            <span className="lt-badge-info rounded-lg p-2 shrink-0">
               <Wallet size={16} />
             </span>
           </div>
@@ -252,6 +241,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 ${totalPortfolioUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
               </p>
             </>
+          )}
+
+          {hasTaxNotice && showTaxNotice && (
+            <div className={`${taxNoticeTone} mt-3 rounded-xl p-3 text-xs leading-relaxed`}>
+              {totalTaxableGains < 0 ? (
+                <>
+                  <span className="font-semibold">Realisierte Verluste sichern:</span> Im Jahr {year} liegt ein Netto-Verlust von{' '}
+                  <strong>€{Math.abs(totalTaxableGains).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>{' '}
+                  (§ 23 EStG) vor – nutzbar als Verlustvortrag oder 1-Jahres-Verlustrücktrag in der <strong>Anlage SO</strong>.
+                </>
+              ) : !isAboveLimit ? (
+                <>
+                  <span className="font-semibold">Freigrenze unterschritten:</span> Kurzfristige Gewinne von{' '}
+                  <strong>€{totalTaxableGains.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>{' '}
+                  liegen unter der Freigrenze von <strong>€{limitLimit.toLocaleString('de-DE', { minimumFractionDigits: 2 })}</strong> (§ 23 Abs. 3 Satz 5 EStG) und bleiben damit steuerfrei.
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold">Freigrenze erreicht/überschritten:</span> Kurzfristige Gewinne von{' '}
+                  <strong>€{totalTaxableGains.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>{' '}
+                  erreichen mindestens <strong>€{limitLimit.toLocaleString('de-DE', { minimumFractionDigits: 2 })}</strong> und sind vollständig steuerpflichtig.
+                </>
+              )}
+            </div>
           )}
         </div>
 

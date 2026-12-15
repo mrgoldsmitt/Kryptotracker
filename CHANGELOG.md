@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.3.3 (2026-12-15)
+- **Smartphone-Ansicht & Dashboard-Feinschliff:**
+  - Kopfbereich & Hauptinhalt strikt auf `100vw` ohne horizontales Überlaufen angepasst (Desktop-only Buttons im Header auf Mobilgeräten ausgeblendet).
+  - Mobile Bereichsüberschrift in der blauen Leiste in Weiß (`var(--nav-text)`) dargestellt.
+  - Großes Steuerhinweis-Banner im Dashboard durch ein kompaktes, aufklappbares `i`-Icon direkt an der „Portfolio-Gesamtwert“-Karte ersetzt.
+
 ## v2.3.2 (2026-12-15)
 - **Hotfix (`src/index.css`):** `@media (min-width: 640px)` für `.kt-mobile-dock` ergänzt, damit das mobile Bottom-Dock auf Desktop-Bildschirmen strikt ausgeblendet bleibt.
 
