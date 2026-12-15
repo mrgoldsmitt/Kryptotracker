@@ -1,5 +1,116 @@
+import type { PriceHistoryPoint } from './api';
 import type { Transaction } from './db';
-import { FIAT_CURRENCIES } from './fifoEngine';
+import { FIAT_CURRENCIES, FIFOEngine, type FifoMode } from './fifoEngine';
+import type { CoinPrices } from './priceService';
+
+export const DUST_THRESHOLD_EUR = 10;
+
+export type PortfolioHistoryRange = '24h' | '7d' | '30d' | '90d' | '1y' | 'all';
+
+const RANGE_SECONDS_MAP: Record<Exclude<PortfolioHistoryRange, 'all'>, number> = {
+  '24h': 24 * 3600,
+  '7d': 7 * 24 * 3600,
+  '30d': 30 * 24 * 3600,
+  '90d': 90 * 24 * 3600,
+  '1y': 365 * 24 * 3600,
+};
+
+export interface PortfolioCoinExchangePosition {
+  exchange: string;
+  amount: number;
+  valueEur: number;
+}
+
+export interface PortfolioCoinRow {
+  symbol: string;
+  amount: number;
+  priceEur: number;
+  priceUsd: number;
+  change24h: number;
+  change24hEur: number;
+  valueEur: number;
+  valueUsd: number;
+  share: number;
+  costBasisEur: number;
+  avgBuyPriceEur: number;
+  hasCostBasis: boolean;
+  unrealizedPnlEur: number;
+  unrealizedPnlPct: number;
+  exchanges: string[];
+  exchangePositions: PortfolioCoinExchangePosition[];
+}
+
+export interface PortfolioSnapshot {
+  coins: PortfolioCoinRow[];
+  totalEur: number;
+  totalUsd: number;
+  totalChange24hEur: number;
+  totalChange24hPct: number;
+  totalCostBasisEur: number;
+  totalValueWithCostBasisEur: number;
+  totalUnrealizedPnlEur: number;
+  totalUnrealizedPnlPct: number;
+}
+
+export interface FilteredPortfolioCoins {
+  visibleCoins: PortfolioCoinRow[];
+  hiddenCoins: PortfolioCoinRow[];
+  hiddenTotalEur: number;
+}
+
+export interface PortfolioHistoryPoint {
+  timestamp: number;
+  valueEur: number;
+  valueUsd: number;
+}
+
+export type PortfolioSortOption =
+  | 'valueEur_desc'
+  | 'valueEur_asc'
+  | 'priceEur_desc'
+  | 'priceEur_asc'
+  | 'change24h_desc'
+  | 'change24h_asc'
+  | 'amount_desc'
+  | 'amount_asc'
+  | 'avgBuyPriceEur_desc'
+  | 'avgBuyPriceEur_asc'
+  | 'unrealizedPnlEur_desc'
+  | 'unrealizedPnlEur_asc'
+  | 'symbol_asc'
+  | 'symbol_desc';
+
+export interface PortfolioFilters {
+  hideSmallBalances: boolean;
+  minValueEur: number;
+  hideUnknownPrices: boolean;
+  searchQuery: string;
+  selectedExchanges: string[];
+  performance24h: 'all' | 'gainers' | 'losers';
+  pnlFilter: 'all' | 'profit' | 'loss';
+  sortBy: PortfolioSortOption;
+}
+
+export const PORTFOLIO_FILTERS_STORAGE_KEY = 'kryptotracker_portfolio_filters';
+
+export const DEFAULT_PORTFOLIO_FILTERS: PortfolioFilters = {
+  hideSmallBalances: true,
+  minValueEur: DUST_THRESHOLD_EUR,
+  hideUnknownPrices: false,
+  searchQuery: '',
+  selectedExchanges: [],
+  performance24h: 'all',
+  pnlFilter: 'all',
+  sortBy: 'valueEur_desc',
+};
+
+export interface AppliedPortfolioFiltersResult {
+  visibleCoins: PortfolioCoinRow[];
+  hiddenCoins: PortfolioCoinRow[];
+  hiddenTotalEur: number;
+  hiddenByDustCount: number;
+  hiddenByDustEur: number;
+}
 
 /**
  * Berechnet die aktuellen Bestände aller Coins aus der Transaktionsliste.
@@ -108,4 +219,450 @@ export function calculateHoldingsByExchange(transactions: Transaction[]): Record
   }
 
   return activeExchangeHoldings;
+}
+
+/**
+ * Erstellt einen vollständigen Portfolio-Snapshot (inkl. 24h-Performance, FIFO-Einstandswert & Börsen-Aufteilung).
+ */
+export function buildPortfolioSnapshot(
+  transactions: Transaction[],
+  holdings: Record<string, number>,
+  prices: CoinPrices,
+  fifoMode: FifoMode = 'global'
+): PortfolioSnapshot {
+  const symbols = Object.keys(holdings);
+  if (symbols.length === 0) {
+    return {
+      coins: [],
+      totalEur: 0,
+      totalUsd: 0,
+      totalChange24hEur: 0,
+      totalChange24hPct: 0,
+      totalCostBasisEur: 0,
+      totalValueWithCostBasisEur: 0,
+      totalUnrealizedPnlEur: 0,
+      totalUnrealizedPnlPct: 0,
+    };
+  }
+
+  // FIFO-Restbestände für aktuelle Einstandskosten berechnen
+  const costBasisMap = new Map<string, number>();
+  if (transactions.length > 0) {
+    const fifoResult = FIFOEngine.calculateTax(transactions, new Date().getUTCFullYear() + 10, { fifoMode });
+    for (const bal of fifoResult.yearEndBalances) {
+      const totalCost = bal.lots.reduce((sum, lot) => sum + lot.acquisitionCostEur, 0);
+      costBasisMap.set(bal.asset, totalCost);
+    }
+  }
+
+  // Aufteilung nach Börsen / Wallets
+  const byExchange = calculateHoldingsByExchange(transactions);
+  const exchangesBySymbol = new Map<string, PortfolioCoinExchangePosition[]>();
+  for (const [exchangeName, assets] of Object.entries(byExchange)) {
+    for (const [sym, amt] of Object.entries(assets)) {
+      const pEur = prices[sym]?.eur ?? 0;
+      const list = exchangesBySymbol.get(sym) || [];
+      list.push({ exchange: exchangeName, amount: amt, valueEur: amt * pEur });
+      exchangesBySymbol.set(sym, list);
+    }
+  }
+
+  let totalEur = 0;
+  let totalUsd = 0;
+  let totalPrev24hEur = 0;
+  let totalCostBasisEur = 0;
+  let totalValueWithCostBasisEur = 0;
+
+  const rawRows: Omit<PortfolioCoinRow, 'share'>[] = symbols.map((symbol) => {
+    const amount = holdings[symbol] || 0;
+    const priceEntry = prices[symbol];
+    const priceEur = priceEntry?.eur ?? 0;
+    const priceUsd = priceEntry?.usd ?? 0;
+    const change24h = priceEntry?.change24h ?? 0;
+
+    const valueEur = amount * priceEur;
+    const valueUsd = amount * priceUsd;
+    const prev24hEur = change24h > -99.9 && valueEur > 0 ? valueEur / (1 + change24h / 100) : valueEur;
+    const change24hEur = valueEur - prev24hEur;
+
+    const costBasisEur = costBasisMap.get(symbol) ?? 0;
+    const hasCostBasis = costBasisEur > 0;
+    const avgBuyPriceEur = hasCostBasis && amount > 0 ? costBasisEur / amount : 0;
+    const unrealizedPnlEur = hasCostBasis ? valueEur - costBasisEur : 0;
+    const unrealizedPnlPct = hasCostBasis ? (unrealizedPnlEur / costBasisEur) * 100 : 0;
+
+    totalEur += valueEur;
+    totalUsd += valueUsd;
+    totalPrev24hEur += prev24hEur;
+    if (hasCostBasis && priceEur > 0) {
+      totalCostBasisEur += costBasisEur;
+      totalValueWithCostBasisEur += valueEur;
+    }
+
+    const exchangePositions = (exchangesBySymbol.get(symbol) || []).sort((a, b) => b.valueEur - a.valueEur);
+
+    return {
+      symbol,
+      amount,
+      priceEur,
+      priceUsd,
+      change24h,
+      change24hEur,
+      valueEur,
+      valueUsd,
+      costBasisEur,
+      avgBuyPriceEur,
+      hasCostBasis,
+      unrealizedPnlEur,
+      unrealizedPnlPct,
+      exchanges: exchangePositions.map((ep) => ep.exchange),
+      exchangePositions,
+    };
+  });
+
+  const coins: PortfolioCoinRow[] = rawRows
+    .map((row) => ({
+      ...row,
+      share: totalEur > 0 ? (row.valueEur / totalEur) * 100 : 0,
+    }))
+    .sort((a, b) => b.valueEur - a.valueEur);
+
+  const totalChange24hEur = totalEur - totalPrev24hEur;
+  const totalChange24hPct = totalPrev24hEur > 0 ? (totalChange24hEur / totalPrev24hEur) * 100 : 0;
+  const totalUnrealizedPnlEur = totalValueWithCostBasisEur - totalCostBasisEur;
+  const totalUnrealizedPnlPct = totalCostBasisEur > 0 ? (totalUnrealizedPnlEur / totalCostBasisEur) * 100 : 0;
+
+  return {
+    coins,
+    totalEur,
+    totalUsd,
+    totalChange24hEur,
+    totalChange24hPct,
+    totalCostBasisEur,
+    totalValueWithCostBasisEur,
+    totalUnrealizedPnlEur,
+    totalUnrealizedPnlPct,
+  };
+}
+
+/**
+ * Filtert Portfolio-Coins nach einem Mindestwert in EUR (Standard: 10 €), um Kleinstbestände auszublenden.
+ */
+export function filterPortfolioCoins(
+  coins: PortfolioCoinRow[],
+  minValueEur: number = DUST_THRESHOLD_EUR
+): FilteredPortfolioCoins {
+  const visibleCoins: PortfolioCoinRow[] = [];
+  const hiddenCoins: PortfolioCoinRow[] = [];
+  let hiddenTotalEur = 0;
+
+  for (const coin of coins) {
+    if (coin.valueEur >= minValueEur) {
+      visibleCoins.push(coin);
+    } else {
+      hiddenCoins.push(coin);
+      hiddenTotalEur += coin.valueEur;
+    }
+  }
+
+  return { visibleCoins, hiddenCoins, hiddenTotalEur };
+}
+
+export function loadSavedPortfolioFilters(): PortfolioFilters {
+  if (typeof localStorage === 'undefined') return { ...DEFAULT_PORTFOLIO_FILTERS };
+  try {
+    const raw = localStorage.getItem(PORTFOLIO_FILTERS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PortfolioFilters>;
+      return {
+        ...DEFAULT_PORTFOLIO_FILTERS,
+        ...parsed,
+        minValueEur:
+          typeof parsed.minValueEur === 'number' && Number.isFinite(parsed.minValueEur) && parsed.minValueEur >= 0
+            ? parsed.minValueEur
+            : DEFAULT_PORTFOLIO_FILTERS.minValueEur,
+        selectedExchanges: Array.isArray(parsed.selectedExchanges) ? parsed.selectedExchanges : [],
+      };
+    }
+    const legacyHide = localStorage.getItem('kryptotracker_hide_under_10_eur');
+    if (legacyHide === 'false') {
+      return { ...DEFAULT_PORTFOLIO_FILTERS, hideSmallBalances: false };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...DEFAULT_PORTFOLIO_FILTERS };
+}
+
+export function savePortfolioFilters(filters: PortfolioFilters): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(PORTFOLIO_FILTERS_STORAGE_KEY, JSON.stringify(filters));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function countActiveCustomFilters(filters: PortfolioFilters): number {
+  let count = 0;
+  if (filters.hideSmallBalances) count++;
+  if (filters.hideUnknownPrices) count++;
+  if (filters.searchQuery.trim() !== '') count++;
+  if (filters.selectedExchanges.length > 0) count++;
+  if (filters.performance24h !== 'all') count++;
+  if (filters.pnlFilter !== 'all') count++;
+  return count;
+}
+
+export function isDefaultPortfolioFilters(filters: PortfolioFilters): boolean {
+  return (
+    filters.hideSmallBalances === DEFAULT_PORTFOLIO_FILTERS.hideSmallBalances &&
+    filters.minValueEur === DEFAULT_PORTFOLIO_FILTERS.minValueEur &&
+    filters.hideUnknownPrices === DEFAULT_PORTFOLIO_FILTERS.hideUnknownPrices &&
+    filters.searchQuery.trim() === '' &&
+    filters.selectedExchanges.length === 0 &&
+    filters.performance24h === DEFAULT_PORTFOLIO_FILTERS.performance24h &&
+    filters.pnlFilter === DEFAULT_PORTFOLIO_FILTERS.pnlFilter &&
+    filters.sortBy === DEFAULT_PORTFOLIO_FILTERS.sortBy
+  );
+}
+
+/**
+ * Wendet alle benutzerdefinierten Filter (Mindestwert, Börsen, Suche, Performance, GuV) und die Sortierung an.
+ */
+export function applyPortfolioFilters(
+  coins: PortfolioCoinRow[],
+  filters: PortfolioFilters,
+  skipPriceBasedFilters = false
+): AppliedPortfolioFiltersResult {
+  const query = filters.searchQuery.trim().toUpperCase();
+  const exchangeSet = new Set(filters.selectedExchanges);
+  const threshold = Math.max(0, filters.minValueEur);
+
+  const visibleCoins: PortfolioCoinRow[] = [];
+  const hiddenCoins: PortfolioCoinRow[] = [];
+  let hiddenTotalEur = 0;
+  let hiddenByDustCount = 0;
+  let hiddenByDustEur = 0;
+
+  for (const coin of coins) {
+    let keep = true;
+    let hiddenOnlyByDust = false;
+
+    if (query) {
+      const matchesSymbol = coin.symbol.includes(query);
+      const matchesExchange = coin.exchanges.some((ex) => ex.toUpperCase().includes(query));
+      if (!matchesSymbol && !matchesExchange) {
+        keep = false;
+      }
+    }
+
+    if (keep && exchangeSet.size > 0) {
+      const hasExchange = coin.exchanges.some((ex) => exchangeSet.has(ex));
+      if (!hasExchange) keep = false;
+    }
+
+    if (keep && !skipPriceBasedFilters) {
+      if (filters.hideUnknownPrices && coin.priceEur === 0) {
+        keep = false;
+      } else if (filters.hideSmallBalances && coin.valueEur < threshold) {
+        keep = false;
+        hiddenOnlyByDust = true;
+      } else if (filters.performance24h === 'gainers' && (coin.priceEur === 0 || coin.change24h <= 0)) {
+        keep = false;
+      } else if (filters.performance24h === 'losers' && (coin.priceEur === 0 || coin.change24h >= 0)) {
+        keep = false;
+      } else if (filters.pnlFilter === 'profit' && (!coin.hasCostBasis || coin.priceEur === 0 || coin.unrealizedPnlEur <= 0)) {
+        keep = false;
+      } else if (filters.pnlFilter === 'loss' && (!coin.hasCostBasis || coin.priceEur === 0 || coin.unrealizedPnlEur >= 0)) {
+        keep = false;
+      }
+    }
+
+    if (keep) {
+      visibleCoins.push(coin);
+    } else {
+      hiddenCoins.push(coin);
+      hiddenTotalEur += coin.valueEur;
+      if (hiddenOnlyByDust) {
+        hiddenByDustCount++;
+        hiddenByDustEur += coin.valueEur;
+      }
+    }
+  }
+
+  const collator = new Intl.Collator('de-DE', { numeric: true, sensitivity: 'base' });
+  const [sortField, sortDir] = filters.sortBy.split('_') as [
+    'valueEur' | 'priceEur' | 'change24h' | 'amount' | 'avgBuyPriceEur' | 'unrealizedPnlEur' | 'symbol',
+    'asc' | 'desc',
+  ];
+  const dir = sortDir === 'asc' ? 1 : -1;
+
+  visibleCoins.sort((a, b) => {
+    if (sortField === 'symbol') {
+      return dir * collator.compare(a.symbol, b.symbol);
+    }
+    return dir * (a[sortField] - b[sortField]);
+  });
+
+  return {
+    visibleCoins,
+    hiddenCoins,
+    hiddenTotalEur,
+    hiddenByDustCount,
+    hiddenByDustEur,
+  };
+}
+
+function lookupHistoryPriceAt(
+  pts: PriceHistoryPoint[] | undefined,
+  ts: number,
+  livePrice: { eur: number; usd: number } | undefined,
+  isLivePoint: boolean
+): { eur: number; usd: number } {
+  if (isLivePoint && livePrice && livePrice.eur > 0) {
+    return { eur: livePrice.eur, usd: livePrice.usd };
+  }
+  if (!pts || pts.length === 0) {
+    if (livePrice && livePrice.eur > 0) {
+      return { eur: livePrice.eur, usd: livePrice.usd };
+    }
+    return { eur: 0, usd: 0 };
+  }
+  if (ts < pts[0].timestamp) {
+    if (pts[0].timestamp - ts <= 86400) {
+      return { eur: pts[0].priceEur, usd: pts[0].priceUsd };
+    }
+    return { eur: 0, usd: 0 };
+  }
+
+  // Binary search for largest index with pts[mid].timestamp <= ts
+  let lo = 0;
+  let hi = pts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (pts[mid].timestamp <= ts) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return { eur: pts[lo].priceEur, usd: pts[lo].priceUsd };
+}
+
+/**
+ * Berechnet den historischen Verlauf des Gesamtwerts des eigenen Portfolios
+ * (Bestand zum Zeitpunkt t * Kurs zum Zeitpunkt t) über einen Zeitraum.
+ */
+export function buildPortfolioHistorySeries(
+  transactions: Transaction[],
+  priceHistories: Record<string, PriceHistoryPoint[]>,
+  livePrices: CoinPrices,
+  range: PortfolioHistoryRange,
+  nowSec?: number
+): PortfolioHistoryPoint[] {
+  const now = nowSec ?? Math.floor(Date.now() / 1000);
+  const fiatSet = new Set<string>(FIAT_CURRENCIES);
+
+  // Historien sortiert sicherstellen
+  const sortedHistories: Record<string, PriceHistoryPoint[]> = {};
+  let earliestHistTs = Infinity;
+  for (const [sym, pts] of Object.entries(priceHistories)) {
+    if (!pts || pts.length === 0) continue;
+    const sorted = [...pts].sort((a, b) => a.timestamp - b.timestamp);
+    sortedHistories[sym] = sorted;
+    if (sorted[0].timestamp < earliestHistTs) {
+      earliestHistTs = sorted[0].timestamp;
+    }
+  }
+
+  const startSec =
+    range === 'all'
+      ? Number.isFinite(earliestHistTs)
+        ? earliestHistTs
+        : now - 365 * 86400
+      : now - RANGE_SECONDS_MAP[range];
+
+  // Eindeutige Zeitstempel aus den verfügbaren Preispunkten sammeln
+  const tsSet = new Set<number>();
+  for (const pts of Object.values(sortedHistories)) {
+    for (const pt of pts) {
+      if (pt.timestamp >= startSec && pt.timestamp <= now) {
+        tsSet.add(pt.timestamp);
+      }
+    }
+  }
+
+  let timeline = Array.from(tsSet).sort((a, b) => a - b);
+  if (timeline.length === 0) {
+    return [];
+  }
+
+  const MAX_POINTS = 160;
+  if (timeline.length > MAX_POINTS) {
+    const step = (timeline.length - 1) / (MAX_POINTS - 1);
+    const sampled: number[] = [];
+    for (let i = 0; i < MAX_POINTS - 1; i++) {
+      sampled.push(timeline[Math.round(i * step)]);
+    }
+    sampled.push(timeline[timeline.length - 1]);
+    timeline = Array.from(new Set(sampled));
+  }
+
+  // Aktuellen Live-Zeitpunkt als Endpunkt sicherstellen
+  if (now - timeline[timeline.length - 1] > 60) {
+    timeline.push(now);
+  } else {
+    timeline[timeline.length - 1] = now;
+  }
+
+  // Transaktionen chronologisch aufbereiten
+  const sortedTxs = [...transactions]
+    .map((tx) => ({
+      tx,
+      asset: tx.asset.trim().toUpperCase(),
+      tsSec: Math.floor(new Date(tx.timestamp).getTime() / 1000),
+    }))
+    .filter((item) => item.asset && !fiatSet.has(item.asset) && Number.isFinite(item.tsSec))
+    .sort((a, b) => {
+      if (a.tsSec !== b.tsSec) return a.tsSec - b.tsSec;
+      const isAIn = ['BUY', 'TRANSFER_IN', 'STAKING', 'AIRDROP'].includes(a.tx.type) ? 0 : 1;
+      const isBIn = ['BUY', 'TRANSFER_IN', 'STAKING', 'AIRDROP'].includes(b.tx.type) ? 0 : 1;
+      return isAIn - isBIn;
+    });
+
+  const runningHoldings: Record<string, number> = {};
+  let txIdx = 0;
+  const result: PortfolioHistoryPoint[] = [];
+
+  for (let i = 0; i < timeline.length; i++) {
+    const t = timeline[i];
+    const isLivePoint = i === timeline.length - 1;
+
+    while (txIdx < sortedTxs.length && sortedTxs[txIdx].tsSec <= t) {
+      const { tx, asset } = sortedTxs[txIdx];
+      if (!runningHoldings[asset]) runningHoldings[asset] = 0;
+
+      if (tx.type === 'BUY' || tx.type === 'TRANSFER_IN' || tx.type === 'STAKING' || tx.type === 'AIRDROP') {
+        runningHoldings[asset] += tx.amount;
+      } else if (tx.type === 'SELL' || tx.type === 'TRANSFER_OUT' || tx.type === 'FEE') {
+        runningHoldings[asset] -= tx.amount;
+      }
+      txIdx++;
+    }
+
+    let valueEur = 0;
+    let valueUsd = 0;
+
+    for (const [asset, amt] of Object.entries(runningHoldings)) {
+      if (amt <= 1e-8) continue;
+      const p = lookupHistoryPriceAt(sortedHistories[asset], t, livePrices[asset], isLivePoint);
+      valueEur += amt * p.eur;
+      valueUsd += amt * p.usd;
+    }
+
+    result.push({ timestamp: t, valueEur, valueUsd });
+  }
+
+  return result;
 }

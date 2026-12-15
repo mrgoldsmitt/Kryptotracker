@@ -1,4 +1,5 @@
 import type { Transaction } from './db';
+import { appLogger, type AppLogEntry } from './appLogger';
 
 export interface LivePriceEntry {
   symbol: string;
@@ -100,21 +101,29 @@ export async function isBackendAvailable(forceRecheck = false): Promise<boolean>
 }
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
-    ...init,
-  });
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`;
-    try {
-      const err = await res.json();
-      if (err?.detail) msg = String(err.detail);
-    } catch {
-      // ignore
+  try {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+      ...init,
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const err = await res.json();
+        if (err?.detail) msg = String(err.detail);
+      } catch {
+        // ignore
+      }
+      appLogger.error('BackendAPI', `${init?.method || 'GET'} ${url} fehlgeschlagen: ${msg}`);
+      throw new Error(msg);
     }
-    throw new Error(msg);
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof Error && !err.message.startsWith('HTTP ')) {
+      appLogger.error('BackendAPI', `Netzwerkfehler bei ${init?.method || 'GET'} ${url}`, err.message);
+    }
+    throw err;
   }
-  return (await res.json()) as T;
 }
 
 export const BackendAPI = {
@@ -168,6 +177,24 @@ export const BackendAPI = {
       { method: 'POST' }
     ),
 
+  getPriceHistoryBatch: (symbols: string[], range: string = '7d') =>
+    apiJson<{ range: string; histories: Record<string, PriceHistoryPoint[]> }>(
+      '/api/prices/history/batch',
+      {
+        method: 'POST',
+        body: JSON.stringify({ symbols, range }),
+      }
+    ),
+
+  backfillPriceHistoryBatch: (symbols: string[], days: number = 365, range: string = '7d') =>
+    apiJson<{ added: number; range: string; histories: Record<string, PriceHistoryPoint[]> }>(
+      '/api/prices/history/backfill-batch',
+      {
+        method: 'POST',
+        body: JSON.stringify({ symbols, days, range }),
+      }
+    ),
+
   setWatchlist: (watchlist: string[]) =>
     apiJson<{ watchlist: string[]; prices: Record<string, LivePriceEntry> }>('/api/watchlist', {
       method: 'PUT',
@@ -203,4 +230,11 @@ export const BackendAPI = {
 
   getSavingsExecutions: (id: string) =>
     apiJson<{ executions: SavingsExecution[] }>(`/api/savings-plans/${encodeURIComponent(id)}/executions`),
+
+  getLogs: (level: string = 'ALL', limit: number = 200) =>
+    apiJson<{ entries: AppLogEntry[]; logFile: string | null; version: string }>(
+      `/api/logs?level=${encodeURIComponent(level)}&limit=${limit}`
+    ),
+
+  clearLogs: () => apiJson<{ cleared: boolean }>('/api/logs', { method: 'DELETE' }),
 };

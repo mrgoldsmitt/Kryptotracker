@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.1.0 (2026-12-15)
+- **Live-Portfolio im CoinMarketCap-Stil:** Statt einzelner Watchlist-Coins zeigt der Bereich „Live-Portfolio“ nun den Echtzeit-Gesamtwert des eigenen Portfolios (inkl. 24h-Veränderung, FIFO-Einstandswert & Gesamt-GuV) sowie einen interaktiven historischen Portfolio-Verlaufschart (`24H` bis `ALLE` / bis zu 2000 Tage).
+- **Portfolio-Coins & Sparklines:** Aufgeschlüsselte Tabelle aller im Portfolio vorhandenen Coins mit Mini-Verlaufskurve (Sparkline), Börsen-/Wallet-Aufschlüsselung und aufklappbarem historischen Einzelcoin-Chart inkl. CSV-Export.
+- **Rechte Filter-Seitenleiste (Burgermenü):** Frei einstellbare Filter für Mindestwert (Standard `< 10 €` ausblenden, Schnellwahl + eigener EUR-Betrag), Börsen/Wallets, Suche, 24h-Trend, GuV und Sortierung – persistent gespeichert.
+- **Versionierung, Changelog & Diagnose-Log:** Versionsanzeige mit Changelog-Modal sowie zentrales Frontend- & Backend-Fehlerlog zur schnellen Fehleranalyse am unteren Ende der Seitenleiste.
+
 ## v2.0.0 (2026-12-15)
 - **Native Windows-App & LAN-Server:** Eigenständige Windows-Anwendung (PyWebView + System-Tray + PyInstaller + Inno Setup) mit lokalem FastAPI/Uvicorn-Server auf Port `21430`, mDNS (`kryptotracker.local`) und QR-Code-Zugriff für Smartphone/Tablet im WLAN.
 - **Zentrale SQLite-Datenbank:** Alle Transaktionen, Einstellungen, Kurshistorie und Sparpläne werden lokal in `data/kryptotracker.db` gespeichert (inkl. automatischer Einmal-Migration bestehender Browser-IndexedDB-Daten).

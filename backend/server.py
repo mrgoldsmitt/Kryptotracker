@@ -21,10 +21,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend import APP_VERSION
+from backend.log_buffer import get_log_file_path, install_backend_log_handler
 from backend.price_tracker import PriceTracker
 from backend.savings_plans import SavingsPlanEngine
 from backend.storage import StorageManager, get_base_dir
 
+log_handler = install_backend_log_handler()
 logger = logging.getLogger("Kryptotracker.server")
 
 ACTIVE_PORT: int = 21430
@@ -142,13 +144,34 @@ app.add_middleware(
 
 @app.middleware("http")
 async def add_cache_control_headers(request, call_next):
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        logger.error("Unbehandelter API-Fehler bei %s %s: %s", request.method, request.url.path, exc, exc_info=True)
+        raise
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
 
 
-# --- Health, Version & Network Info ---
+# --- Health, Version, Logs & Network Info ---
+
+
+@app.get("/api/logs")
+async def api_get_logs(level: str = "ALL", limit: int = 200):
+    bounded_limit = max(1, min(limit, 500))
+    return {
+        "entries": log_handler.get_entries(level=level, limit=bounded_limit),
+        "logFile": get_log_file_path(),
+        "version": APP_VERSION,
+    }
+
+
+@app.delete("/api/logs")
+async def api_clear_logs():
+    log_handler.clear()
+    logger.info("Backend-Diagnose-Log geleert.")
+    return {"cleared": True}
 
 
 @app.get("/api/health")
@@ -310,6 +333,34 @@ async def api_backfill_price_history(symbol: str, days: int = 365):
     added = await price_tracker.backfill_history(symbol, days=days)
     history = storage.get_price_history(symbol, range_key="1y" if days >= 90 else "30d")
     return {"symbol": symbol.upper(), "added": added, "points": history}
+
+
+@app.post("/api/prices/history/batch")
+async def api_get_price_history_batch(payload: Optional[Dict[str, Any]] = Body(default=None)):
+    raw_symbols = payload.get("symbols") if isinstance(payload, dict) else None
+    range_key = str(payload.get("range", "7d")) if isinstance(payload, dict) else "7d"
+    symbols = (
+        sorted({str(s).strip().upper() for s in raw_symbols if str(s).strip()})
+        if isinstance(raw_symbols, list) and raw_symbols
+        else price_tracker.get_tracked_symbols()
+    )
+    histories = {sym: storage.get_price_history(sym, range_key=range_key) for sym in symbols}
+    return {"range": range_key, "histories": histories}
+
+
+@app.post("/api/prices/history/backfill-batch")
+async def api_backfill_price_history_batch(payload: Optional[Dict[str, Any]] = Body(default=None)):
+    raw_symbols = payload.get("symbols") if isinstance(payload, dict) else None
+    days = int(payload.get("days", 365)) if isinstance(payload, dict) else 365
+    range_key = str(payload.get("range", "7d")) if isinstance(payload, dict) else "7d"
+    symbols = (
+        sorted({str(s).strip().upper() for s in raw_symbols if str(s).strip()})
+        if isinstance(raw_symbols, list) and raw_symbols
+        else price_tracker.get_tracked_symbols()
+    )
+    added = await price_tracker.backfill_symbols(symbols, days=days)
+    histories = {sym: storage.get_price_history(sym, range_key=range_key) for sym in symbols}
+    return {"added": added, "range": range_key, "histories": histories}
 
 
 @app.get("/api/watchlist")

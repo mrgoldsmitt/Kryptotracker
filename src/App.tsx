@@ -24,10 +24,15 @@ import {
   Wifi,
   Copy,
   Check,
+  Menu,
 } from 'lucide-react';
 import { ManualTransactionModal } from './components/ManualTransactionModal';
 import { LiveMarketTracker } from './components/LiveMarketTracker';
 import { SavingsPlans } from './components/SavingsPlans';
+import { FilterDrawer } from './components/FilterDrawer';
+import { ChangelogModal } from './components/ChangelogModal';
+import { LogViewerModal } from './components/LogViewerModal';
+import { appLogger } from './utils/appLogger';
 import { BackendAPI, isBackendAvailable, type NetworkInfo } from './utils/api';
 import confetti from 'canvas-confetti';
 import { LocalDB } from './utils/db';
@@ -38,7 +43,17 @@ import { ImportZone } from './components/ImportZone';
 import { LedgerTable } from './components/LedgerTable';
 import { TaxExporter } from './components/TaxExporter';
 import { PortfolioOverview } from './components/PortfolioOverview';
-import { calculateCurrentHoldings } from './utils/portfolioUtils';
+import {
+  applyPortfolioFilters,
+  buildPortfolioSnapshot,
+  calculateCurrentHoldings,
+  calculateHoldingsByExchange,
+  countActiveCustomFilters,
+  DEFAULT_PORTFOLIO_FILTERS,
+  loadSavedPortfolioFilters,
+  savePortfolioFilters,
+  type PortfolioFilters,
+} from './utils/portfolioUtils';
 import { fetchCurrentPrices } from './utils/priceService';
 import type { CoinPrices } from './utils/priceService';
 import { THEMES, applyTheme, getInitialTheme, getThemeMeta, type ThemeId } from './utils/theme';
@@ -89,6 +104,35 @@ export const App: React.FC = () => {
   const [pricesLoading, setPricesLoading] = useState<boolean>(false);
   const [pricesError, setPricesError] = useState<string | null>(null);
   const [pricesLastUpdated, setPricesLastUpdated] = useState<Date | null>(null);
+  const [portfolioFilters, setPortfolioFilters] = useState<PortfolioFilters>(() => loadSavedPortfolioFilters());
+  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const [isChangelogModalOpen, setIsChangelogModalOpen] = useState(false);
+  const [isLogModalOpen, setIsLogModalOpen] = useState(false);
+  const [logErrorCount, setLogErrorCount] = useState<number>(
+    () => appLogger.getEntries().filter((e) => e.level === 'ERROR').length
+  );
+
+  useEffect(() => {
+    return appLogger.subscribe((entries) => {
+      setLogErrorCount(entries.filter((e) => e.level === 'ERROR').length);
+    });
+  }, []);
+
+  const handleChangePortfolioFilters = useCallback((next: PortfolioFilters) => {
+    setPortfolioFilters(next);
+    savePortfolioFilters(next);
+  }, []);
+
+  const handleResetPortfolioFilters = useCallback(() => {
+    const reset = { ...DEFAULT_PORTFOLIO_FILTERS };
+    setPortfolioFilters(reset);
+    savePortfolioFilters(reset);
+  }, []);
+
+  const handlePricesSync = useCallback((nextPrices: CoinPrices, updatedAt: Date) => {
+    setPrices((prev) => ({ ...prev, ...nextPrices }));
+    setPricesLastUpdated(updatedAt);
+  }, []);
 
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -155,6 +199,25 @@ export const App: React.FC = () => {
     }
     return { totalPortfolioEur: eur, totalPortfolioUsd: usd };
   }, [holdings, prices]);
+
+  const availableExchanges = useMemo(
+    () => Object.keys(calculateHoldingsByExchange(transactions)).sort((a, b) => a.localeCompare(b, 'de-DE')),
+    [transactions]
+  );
+
+  const drawerFilterMetrics = useMemo(() => {
+    const snap = buildPortfolioSnapshot(transactions, holdings, prices, fifoMode);
+    const hasAnyPrice = Object.values(prices).some((p) => p && p.eur > 0);
+    const applied = applyPortfolioFilters(snap.coins, portfolioFilters, pricesLoading && !hasAnyPrice);
+    return {
+      visibleCount: applied.visibleCoins.length,
+      totalCount: snap.coins.length,
+      hiddenByDustCount: applied.hiddenByDustCount,
+      hiddenByDustEur: applied.hiddenByDustEur,
+    };
+  }, [transactions, holdings, prices, fifoMode, portfolioFilters, pricesLoading]);
+
+  const activeFilterCount = useMemo(() => countActiveCustomFilters(portfolioFilters), [portfolioFilters]);
 
   const handleNavigateToTransaction = (txId: string) => {
     setHighlightedTxId(txId);
@@ -228,6 +291,7 @@ export const App: React.FC = () => {
           });
         }
       } else {
+        appLogger.error('FIFOWorker', 'Berechnungsfehler im Web Worker', String(error || ''));
         console.error('Berechnungsfehler im Web Worker:', error);
       }
       setIsCalculating(false);
@@ -550,6 +614,19 @@ export const App: React.FC = () => {
               <User size={14} />
               <span className="hidden sm:inline">{username}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setIsFilterDrawerOpen(true)}
+              aria-controls="right-filter-drawer"
+              aria-expanded={isFilterDrawerOpen}
+              aria-label="Filter-Seitenleiste öffnen"
+              title="Filter & Sortierung (Seitenleiste)"
+              className="lt-btn-secondary kt-burger-btn rounded-lg px-2.5 py-1.5 text-xs cursor-pointer"
+            >
+              <Menu size={16} />
+              {activeFilterCount > 0 && <span className="kt-burger-dot" aria-hidden="true" />}
+            </button>
           </div>
         </div>
       </header>
@@ -561,7 +638,7 @@ export const App: React.FC = () => {
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full lg:w-auto">
             {[
               { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Dashboard', icon: Layers },
-              { id: 'market', label: 'Live-Kurse', mobileLabel: 'Kurse', icon: Activity },
+              { id: 'market', label: 'Live-Portfolio', mobileLabel: 'Live', icon: Activity },
               { id: 'savings', label: 'Sparpläne', mobileLabel: 'Sparplan', icon: Repeat },
               { id: 'portfolio', label: 'Portfolio', mobileLabel: 'Portfolio', icon: Coins },
               { id: 'ledger', label: 'Ledger', mobileLabel: 'Ledger', icon: Database },
@@ -666,7 +743,20 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'market' && <LiveMarketTracker />}
+          {activeTab === 'market' && (
+            <LiveMarketTracker
+              transactions={transactions}
+              holdings={holdings}
+              prices={prices}
+              pricesLoading={pricesLoading}
+              fifoMode={fifoMode}
+              filters={portfolioFilters}
+              onChangeFilters={handleChangePortfolioFilters}
+              onOpenFilters={() => setIsFilterDrawerOpen(true)}
+              onRefreshPrices={loadPrices}
+              onPricesSync={handlePricesSync}
+            />
+          )}
 
           {activeTab === 'savings' && <SavingsPlans onTransactionsUpdated={loadTransactionsFromDB} />}
 
@@ -679,6 +769,9 @@ export const App: React.FC = () => {
               lastUpdated={pricesLastUpdated}
               onRefresh={loadPrices}
               transactions={transactions}
+              filters={portfolioFilters}
+              onChangeFilters={handleChangePortfolioFilters}
+              onOpenFilters={() => setIsFilterDrawerOpen(true)}
             />
           )}
 
@@ -932,6 +1025,29 @@ export const App: React.FC = () => {
         existingExchanges={existingExchanges}
         existingAssets={existingAssets}
       />
+
+      {/* Feedbackhub-style Right Filter Sidebar Drawer */}
+      <FilterDrawer
+        isOpen={isFilterDrawerOpen}
+        onClose={() => setIsFilterDrawerOpen(false)}
+        filters={portfolioFilters}
+        onChangeFilters={handleChangePortfolioFilters}
+        onResetFilters={handleResetPortfolioFilters}
+        availableExchanges={availableExchanges}
+        visibleCount={drawerFilterMetrics.visibleCount}
+        totalCount={drawerFilterMetrics.totalCount}
+        hiddenByDustCount={drawerFilterMetrics.hiddenByDustCount}
+        hiddenByDustEur={drawerFilterMetrics.hiddenByDustEur}
+        onOpenChangelog={() => setIsChangelogModalOpen(true)}
+        onOpenLogs={() => setIsLogModalOpen(true)}
+        logErrorCount={logErrorCount}
+      />
+
+      {/* Versionierung & Changelog Modal */}
+      <ChangelogModal isOpen={isChangelogModalOpen} onClose={() => setIsChangelogModalOpen(false)} />
+
+      {/* Diagnose- & Fehler-Log Modal */}
+      <LogViewerModal isOpen={isLogModalOpen} onClose={() => setIsLogModalOpen(false)} />
     </div>
   );
 };

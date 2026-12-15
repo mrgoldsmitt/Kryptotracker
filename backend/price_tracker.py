@@ -382,38 +382,64 @@ class PriceTracker:
             eur_per_usd = self.convert_to_eur_rate("USD")
             usd_per_eur = 1.0 / eur_per_usd if eur_per_usd > 0 else 1.08
 
-            # 1. Try Binance Klines (1h for <=7d, 1d for >7d)
-            interval = "1h" if days <= 7 else "1d"
-            limit = min(days * 24, 1000) if days <= 7 else min(days, 1000)
-            for quote, is_eur in [(f"{sym}EUR", True), (f"{sym}USDT", False)]:
+            # 1. For >1000 days (e.g. ALLE), try CryptoCompare first (supports up to 2000 daily bars)
+            if days > 1000:
                 try:
+                    limit = min(days, 2000)
                     resp = await client.get(
-                        f"https://api.binance.com/api/v3/klines?symbol={quote}&interval={interval}&limit={limit}"
+                        f"https://min-api.cryptocompare.com/data/v2/histoday?fsym={sym}&tsym=EUR&limit={limit}"
                     )
                     if resp.status_code == 200:
-                        klines = resp.json()
-                        if isinstance(klines, list) and klines:
-                            for k in klines:
-                                ts = int(k[0] // 1000)
-                                close_price = float(k[4])
-                                vol = float(k[7])
-                                p_eur = close_price if is_eur else close_price * eur_per_usd
-                                p_usd = close_price * usd_per_eur if is_eur else close_price
+                        arr = resp.json().get("Data", {}).get("Data", [])
+                        for bar in arr:
+                            close_eur = float(bar.get("close") or 0)
+                            if close_eur > 0:
                                 points.append(
                                     {
                                         "symbol": sym,
-                                        "timestamp": ts,
-                                        "price_eur": p_eur,
-                                        "price_usd": p_usd,
-                                        "volume_24h": vol,
-                                        "source": "Binance-History",
+                                        "timestamp": int(bar["time"]),
+                                        "price_eur": close_eur,
+                                        "price_usd": close_eur * usd_per_eur,
+                                        "volume_24h": float(bar.get("volumeto") or 0),
+                                        "source": "CryptoCompare-History",
                                     }
                                 )
-                            break
                 except Exception as e:
-                    logger.debug(f"Binance klines failed for {quote}: {e}")
+                    logger.debug(f"CryptoCompare long history failed for {sym}: {e}")
 
-            # 2. Fallback: CryptoCompare histoday / histohour
+            # 2. Try Binance Klines (1h for <=7d, 1d for >7d, up to 1000 candles)
+            if not points:
+                interval = "1h" if days <= 7 else "1d"
+                limit = min(days * 24, 1000) if days <= 7 else min(days, 1000)
+                for quote, is_eur in [(f"{sym}EUR", True), (f"{sym}USDT", False)]:
+                    try:
+                        resp = await client.get(
+                            f"https://api.binance.com/api/v3/klines?symbol={quote}&interval={interval}&limit={limit}"
+                        )
+                        if resp.status_code == 200:
+                            klines = resp.json()
+                            if isinstance(klines, list) and klines:
+                                for k in klines:
+                                    ts = int(k[0] // 1000)
+                                    close_price = float(k[4])
+                                    vol = float(k[7])
+                                    p_eur = close_price if is_eur else close_price * eur_per_usd
+                                    p_usd = close_price * usd_per_eur if is_eur else close_price
+                                    points.append(
+                                        {
+                                            "symbol": sym,
+                                            "timestamp": ts,
+                                            "price_eur": p_eur,
+                                            "price_usd": p_usd,
+                                            "volume_24h": vol,
+                                            "source": "Binance-History",
+                                        }
+                                    )
+                                break
+                    except Exception as e:
+                        logger.debug(f"Binance klines failed for {quote}: {e}")
+
+            # 3. Fallback: CryptoCompare histoday / histohour
             if not points:
                 try:
                     endpoint = "histohour" if days <= 7 else "histoday"
@@ -439,7 +465,7 @@ class PriceTracker:
                 except Exception as e:
                     logger.debug(f"CryptoCompare history failed for {sym}: {e}")
 
-            # 3. Fallback: CoinGecko market_chart
+            # 4. Fallback: CoinGecko market_chart
             if not points and sym in COINGECKO_ID_MAP:
                 try:
                     cg_id = COINGECKO_ID_MAP[sym]
@@ -460,9 +486,44 @@ class PriceTracker:
                 except Exception as e:
                     logger.debug(f"CoinGecko history failed for {sym}: {e}")
 
+            # 5. Stablecoin fallback (USDT / USDC)
+            if not points and sym in ("USDT", "USDC"):
+                now_ts = int(time.time())
+                step = 3600 if days <= 7 else 86400
+                count = min(days * 24, 168) if days <= 7 else min(days, 2000)
+                p_eur = 1.0 * eur_per_usd
+                for idx in range(count, -1, -1):
+                    points.append(
+                        {
+                            "symbol": sym,
+                            "timestamp": now_ts - idx * step,
+                            "price_eur": p_eur,
+                            "price_usd": 1.0,
+                            "source": "FX-Stablecoin",
+                        }
+                    )
+
         if points:
             return self.storage.record_price_points(points)
         return 0
+
+    async def backfill_symbols(self, symbols: List[str], days: int = 365) -> int:
+        """Backfill historical prices for multiple symbols concurrently (bounded)."""
+        cleaned = sorted({s.strip().upper() for s in symbols if s and s.strip()})
+        if not cleaned:
+            return 0
+        sem = asyncio.Semaphore(4)
+
+        async def _worker(sym: str) -> int:
+            async with sem:
+                try:
+                    return await self.backfill_history(sym, days=days)
+                except Exception as e:
+                    logger.debug(f"Batch backfill failed for {sym}: {e}")
+                    return 0
+
+        counts = await asyncio.gather(*(_worker(sym) for sym in cleaned))
+        return sum(counts)
 
     async def run_loop(self) -> None:
         self._running = True

@@ -1,4 +1,4 @@
-import { BackendAPI, isBackendAvailable } from './api';
+import { BackendAPI, isBackendAvailable, type PriceHistoryPoint } from './api';
 
 export interface CoinPrices {
   [symbol: string]: {
@@ -130,4 +130,44 @@ async function fetchFromCoinGecko(symbols: string[]): Promise<CoinPrices> {
     }
   }
   return prices;
+}
+
+/**
+ * Fallback für historische Kursdaten im reinen Browser-Modus ohne lokalen Backend-Server.
+ */
+export async function fetchHistoricalPricesFallback(
+  symbols: string[],
+  range: string
+): Promise<Record<string, PriceHistoryPoint[]>> {
+  const endpoint = range === '24h' || range === '7d' ? 'histohour' : 'histoday';
+  const limit = range === '24h' ? 24 : range === '7d' ? 168 : range === '30d' ? 30 : range === '90d' ? 90 : range === '1y' ? 365 : 2000;
+  const result: Record<string, PriceHistoryPoint[]> = {};
+
+  await Promise.all(
+    symbols.map(async (rawSym) => {
+      const sym = rawSym.trim().toUpperCase();
+      try {
+        const res = await fetch(
+          `https://min-api.cryptocompare.com/data/v2/${endpoint}?fsym=${encodeURIComponent(sym)}&tsym=EUR&limit=${limit}`
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+        const arr = json?.Data?.Data;
+        if (!Array.isArray(arr)) return;
+        result[sym] = arr
+          .filter((bar: Record<string, unknown>) => Number(bar.close) > 0)
+          .map((bar: Record<string, unknown>) => ({
+            symbol: sym,
+            timestamp: Number(bar.time),
+            priceEur: Number(bar.close),
+            priceUsd: Number(bar.close) * 1.08,
+            source: 'CryptoCompare',
+          }));
+      } catch {
+        // ignore individual symbol failures
+      }
+    })
+  );
+
+  return result;
 }

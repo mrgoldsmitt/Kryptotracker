@@ -149,3 +149,25 @@ def test_fastapi_endpoints():
     r_qr = client.get("/api/qrcode")
     assert r_qr.status_code == 200
     assert len(r_qr.content) > 50
+
+    r_batch = client.post("/api/prices/history/batch", json={"symbols": ["BTC", "ETH"], "range": "7d"})
+    assert r_batch.status_code == 200
+    data = r_batch.json()
+    assert data["range"] == "7d"
+    assert "BTC" in data["histories"]
+    assert "ETH" in data["histories"]
+
+    r_ver = client.get("/api/version")
+    assert r_ver.status_code == 200
+    assert r_ver.json()["version"] == "2.1.0"
+
+    import logging
+    logging.getLogger("Kryptotracker.test").error("Test-Fehlermeldung für Diagnose-Log")
+    r_logs = client.get("/api/logs?level=ERROR&limit=50")
+    assert r_logs.status_code == 200
+    entries = r_logs.json()["entries"]
+    assert any("Test-Fehlermeldung für Diagnose-Log" in e["message"] for e in entries)
+
+    r_clear = client.delete("/api/logs")
+    assert r_clear.status_code == 200
+    assert r_clear.json()["cleared"] is True

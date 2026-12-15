@@ -1,8 +1,15 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { RotateCw, AlertTriangle, Coins, DollarSign, Wallet, PieChart, Database, ChevronDown, ChevronUp } from 'lucide-react';
+import { RotateCw, AlertTriangle, Coins, DollarSign, Wallet, PieChart, Database, ChevronDown, ChevronUp, Eye, SlidersHorizontal } from 'lucide-react';
 import type { CoinPrices } from '../utils/priceService';
 import type { Transaction } from '../utils/db';
-import { calculateHoldingsByExchange } from '../utils/portfolioUtils';
+import {
+  applyPortfolioFilters,
+  buildPortfolioSnapshot,
+  calculateHoldingsByExchange,
+  countActiveCustomFilters,
+  DEFAULT_PORTFOLIO_FILTERS,
+  type PortfolioFilters,
+} from '../utils/portfolioUtils';
 
 interface PortfolioOverviewProps {
   holdings: Record<string, number>;
@@ -12,6 +19,9 @@ interface PortfolioOverviewProps {
   lastUpdated: Date | null;
   onRefresh: () => void;
   transactions: Transaction[];
+  filters?: PortfolioFilters;
+  onChangeFilters?: (next: PortfolioFilters) => void;
+  onOpenFilters?: () => void;
 }
 
 const DONUT_COLORS = [
@@ -100,9 +110,16 @@ export const PortfolioOverview: React.FC<PortfolioOverviewProps> = ({
   lastUpdated,
   onRefresh,
   transactions,
+  filters: filtersProp,
+  onChangeFilters,
+  onOpenFilters,
 }) => {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [selectedDiagAsset, setSelectedDiagAsset] = useState('LINK');
+  const [localFilters, setLocalFilters] = useState<PortfolioFilters>(() => ({ ...DEFAULT_PORTFOLIO_FILTERS }));
+
+  const filters = filtersProp ?? localFilters;
+  const setFilters = onChangeFilters ?? setLocalFilters;
 
   const allTxAssets = useMemo(() => {
     const assets = new Set<string>();
@@ -215,8 +232,41 @@ export const PortfolioOverview: React.FC<PortfolioOverviewProps> = ({
     return exchanges;
   }, [transactions, prices]);
 
+  const hasAnyPriceLoaded = useMemo(
+    () => Object.values(prices).some((p) => p && p.eur > 0),
+    [prices]
+  );
+
+  const skipPriceFilters = loading && !hasAnyPriceLoaded;
+
+  const {
+    visibleCoins: visiblePositions,
+    hiddenCoins: hiddenPositions,
+    hiddenByDustCount,
+  } = useMemo(() => {
+    const snap = buildPortfolioSnapshot(transactions, holdings, prices);
+    return applyPortfolioFilters(snap.coins, filters, skipPriceFilters);
+  }, [transactions, holdings, prices, filters, skipPriceFilters]);
+
+  const activeFilterCount = useMemo(() => countActiveCustomFilters(filters), [filters]);
+
+  const visibleExchangeBreakdown = useMemo(() => {
+    const selectedExSet = new Set(filters.selectedExchanges);
+    const threshold = Math.max(0, filters.minValueEur);
+    return exchangeBreakdown
+      .filter((ex) => selectedExSet.size === 0 || selectedExSet.has(ex.name))
+      .map((ex) => ({
+        ...ex,
+        positions:
+          !skipPriceFilters && filters.hideSmallBalances
+            ? ex.positions.filter((pos) => pos.valueEur >= threshold)
+            : ex.positions,
+      }))
+      .filter((ex) => ex.positions.length > 0 && (skipPriceFilters || !filters.hideSmallBalances || ex.totalEur >= threshold));
+  }, [exchangeBreakdown, filters, skipPriceFilters]);
+
   const globalExchangeChartData = useMemo(() => {
-    return exchangeBreakdown.map((exchange, idx) => {
+    return visibleExchangeBreakdown.map((exchange, idx) => {
       const share = portfolioPositions.totalEur > 0 ? (exchange.totalEur / portfolioPositions.totalEur) * 100 : 0;
       return {
         label: exchange.name,
@@ -225,7 +275,7 @@ export const PortfolioOverview: React.FC<PortfolioOverviewProps> = ({
         color: DONUT_COLORS[idx % DONUT_COLORS.length],
       };
     });
-  }, [exchangeBreakdown, portfolioPositions.totalEur]);
+  }, [visibleExchangeBreakdown, portfolioPositions.totalEur]);
 
   const formatCurrency = (val: number, currency: 'EUR' | 'USD') => {
     const locale = currency === 'EUR' ? 'de-DE' : 'en-US';
@@ -336,18 +386,18 @@ export const PortfolioOverview: React.FC<PortfolioOverviewProps> = ({
         <div className="flex gap-3 w-full md:w-auto pt-4 md:pt-0 border-t lt-border md:border-t-0 text-xs font-medium flex-wrap">
           <div className="lt-card-subtle rounded-xl px-4 py-2 shrink-0">
             <span className="block text-[10px] lt-muted uppercase tracking-wider">Aktive Assets</span>
-            <strong className="lt-heading font-mono text-sm">{activeSymbols.length}</strong>
+            <strong className="lt-heading font-mono text-sm">{visiblePositions.length}</strong>
           </div>
-          {portfolioPositions.positions.length > 0 && (
+          {visiblePositions.length > 0 && (
             <div className="lt-card-subtle rounded-xl px-4 py-2 shrink-0">
               <span className="block text-[10px] lt-muted uppercase tracking-wider">Größte Position</span>
-              <strong className="lt-primary-text font-mono text-sm">{portfolioPositions.positions[0].symbol}</strong>
+              <strong className="lt-primary-text font-mono text-sm">{visiblePositions[0].symbol}</strong>
             </div>
           )}
-          {exchangeBreakdown.length > 0 && (
+          {visibleExchangeBreakdown.length > 0 && (
             <div className="lt-card-subtle rounded-xl px-4 py-2 shrink-0">
               <span className="block text-[10px] lt-muted uppercase tracking-wider">Börsen/Wallets</span>
-              <strong className="lt-heading font-mono text-sm">{exchangeBreakdown.length}</strong>
+              <strong className="lt-heading font-mono text-sm">{visibleExchangeBreakdown.length}</strong>
             </div>
           )}
         </div>
@@ -355,8 +405,75 @@ export const PortfolioOverview: React.FC<PortfolioOverviewProps> = ({
 
       {/* Bestandsübersicht */}
       <div className="lt-card rounded-2xl p-5">
-        <h3 className="font-display text-sm font-bold lt-heading mb-4">Bestandsübersicht</h3>
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="font-display text-sm font-bold lt-heading">Bestandsübersicht</h3>
+            {filters.hideSmallBalances && hiddenByDustCount > 0 && (
+              <span className="lt-card-subtle px-2 py-0.5 rounded-lg text-[11px] lt-muted">
+                {hiddenByDustCount} unter {filters.minValueEur} € ausgeblendet
+              </span>
+            )}
+            {filters.selectedExchanges.length > 0 && (
+              <span className="lt-badge-purple px-2 py-0.5 rounded-lg text-[11px] font-semibold">
+                Börsen: {filters.selectedExchanges.join(', ')}
+              </span>
+            )}
+          </div>
 
+          {onOpenFilters ? (
+            <button
+              type="button"
+              onClick={onOpenFilters}
+              className="lt-btn-secondary px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <SlidersHorizontal size={13} className="lt-primary-text" />
+              <span>Filter anpassen</span>
+              {activeFilterCount > 0 && (
+                <span className="lt-badge-info px-1.5 py-0.2 rounded-full text-[10px] font-bold">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setFilters({ ...filters, hideSmallBalances: !filters.hideSmallBalances })}
+              className="lt-btn-secondary px-3 py-1.5 rounded-xl text-xs cursor-pointer"
+            >
+              {filters.hideSmallBalances ? 'Alle anzeigen' : 'Kleinstbestände ausblenden'}
+            </button>
+          )}
+        </div>
+
+        {visiblePositions.length === 0 ? (
+          <div className="lt-card-subtle rounded-xl p-6 text-center space-y-2.5 text-xs">
+            <p className="font-semibold lt-heading">
+              {hiddenPositions.length > 0
+                ? `Keine Coins entsprechen den aktuellen Filtern (${hiddenPositions.length} ausgeblendet).`
+                : 'Keine passenden Coins gefunden.'}
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {onOpenFilters && (
+                <button
+                  type="button"
+                  onClick={onOpenFilters}
+                  className="lt-btn-secondary px-3 py-1.5 rounded-xl text-xs cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <SlidersHorizontal size={13} /> Filter in Seitenleiste öffnen
+                </button>
+              )}
+              {filters.hideSmallBalances && hiddenByDustCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilters({ ...filters, hideSmallBalances: false })}
+                  className="lt-btn-secondary px-3 py-1.5 rounded-xl text-xs cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Eye size={13} /> Kleinstbestände anzeigen
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="overflow-x-auto -mx-5 px-5">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
@@ -369,7 +486,7 @@ export const PortfolioOverview: React.FC<PortfolioOverviewProps> = ({
               </tr>
             </thead>
             <tbody className="lt-table-divider font-medium lt-text">
-              {portfolioPositions.positions.map((pos) => {
+              {visiblePositions.map((pos) => {
                 const isPriceMissing = pos.priceEur === 0;
 
                 return (
@@ -433,10 +550,11 @@ export const PortfolioOverview: React.FC<PortfolioOverviewProps> = ({
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* Aufteilung nach Börsen & Ledgern */}
-      {exchangeBreakdown.length > 0 && (
+      {visibleExchangeBreakdown.length > 0 && (
         <div className="space-y-6 pt-4 border-t lt-border">
           <div>
             <h3 className="font-display text-base font-bold lt-heading flex items-center gap-2">
@@ -475,7 +593,7 @@ export const PortfolioOverview: React.FC<PortfolioOverviewProps> = ({
             </div>
 
             <div className="xl:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6">
-              {exchangeBreakdown.map((exchange) => {
+              {visibleExchangeBreakdown.map((exchange) => {
                 const exchangeChartData = exchange.positions.map((pos, posIdx) => ({
                   label: pos.symbol,
                   value: pos.valueEur,
