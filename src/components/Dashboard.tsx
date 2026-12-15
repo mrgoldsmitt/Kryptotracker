@@ -185,9 +185,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const limitLimit = year >= 2024 ? 1000 : 600;
   const isAboveLimit = totalTaxableGains >= limitLimit;
   const totalOtherIncome = totalStakingIncome + totalAirdropIncome;
-  const filteredYearEndBalances = React.useMemo(
-    () => yearEndBalances.filter((b) => visibleAssets.has(b.asset.trim().toUpperCase())),
-    [yearEndBalances, visibleAssets]
+  const filteredYearEndBalances = yearEndBalances.filter((b) =>
+    visibleAssets.has(b.asset.trim().toUpperCase())
   );
   const activeHoldingCount = filteredYearEndBalances.length;
   const hiddenHoldingCount = Math.max(0, yearEndBalances.length - filteredYearEndBalances.length);

@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.0';
+export const APP_VERSION = '2.3.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,14 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.3.1',
+    date: '2026-12-15',
+    title: 'Hotfix: Dashboard-Ladefehler (White Screen) behoben',
+    highlights: [
+      'React-Hook-Reihenfolge-Fehler in Dashboard.tsx (useMemo nach frühem Lade-Return) behoben, der nach dem FIFO-Laden zu einer weißen Seite führte.',
+    ],
+  },
   {
     version: '2.3.0',
     date: '2026-12-15',

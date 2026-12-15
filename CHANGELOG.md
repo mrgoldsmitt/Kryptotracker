@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.3.1 (2026-12-15)
+- **Hotfix (`src/components/Dashboard.tsx`):** React-Hook-Reihenfolge-Fehler (`useMemo` nach frühem Return im Ladezustand) behoben, der beim Wechsel vom Lade-Spinner zum Dashboard eine weiße Seite verursachte.
+
 ## v2.3.0 (2026-12-15)
 - **Dashboard & Globale Filter:** Live-Portfolio-Verlaufsgrafik direkt über dem Haltefrist-Abschnitt im Dashboard eingebettet; globale Filter (z. B. `< 10 €` ausblenden, Börsenauswahl) greifen in allen Tools (Dashboard, Live-Portfolio, Portfolio, Ledger, Steuer-Export-Bestandsliste).
 - **Mobiles Floating-Dock (BitAxeTool-Stil):** Schwebende Bottom-Button-Leiste auf Smartphones für schnellen Tool-Wechsel.
