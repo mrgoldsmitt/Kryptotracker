@@ -802,5 +802,118 @@ M123456-3,2021-05-08T13:00:00+02:00,buy,incoming,30.00,EUR,30.00,EUR,1.00,EUR,Fi
     expect(paired[1].linkedTransferId).toBeUndefined();
   });
 
+  it('sollte Anycoin Direct VaultSwap (EURC), VaultTransfer (OUT/IN) und EN-Header korrekt parsen', () => {
+    const headers = [
+      'Date', 'Time', 'OrderType', 'Transaktions ID', 'Funds source', 'Funds destination',
+      'From currency', 'From amount', 'To currency', 'To amount', 'Status', 'Service fee'
+    ];
+    expect(CSVParser.detectExchangeFormat(headers)).toBe('ANYCOIN');
+
+    const rows = [
+      {
+        'Date': '2024-12-30',
+        'Time': '20:40:10',
+        'OrderType': 'VaultSwap',
+        'Transaktions ID': 'tx-eurc-1',
+        'Funds source': 'Vault',
+        'Funds destination': 'Vault',
+        'From currency': 'NEAR',
+        'From amount': '5,18683657',
+        'To currency': 'EURC',
+        'To amount': '25,00',
+        'Status': 'Abgeschlossen',
+        'Service fee': '0,00',
+      },
+      {
+        'Date': '2025-01-06',
+        'Time': '21:00:00',
+        'OrderType': 'VaultTransfer',
+        'Transaktions ID': 'tx-out-1',
+        'Funds source': 'Vault',
+        'Funds destination': 'bc1qexternal',
+        'From currency': 'BTC',
+        'From amount': '0,00104000',
+        'To currency': '',
+        'To amount': '',
+        'Status': 'Abgeschlossen',
+        'Service fee': '0,00',
+      },
+      {
+        'Date': '2025-01-07',
+        'Time': '10:00:00',
+        'OrderType': 'VaultTransfer',
+        'Transaktions ID': 'tx-in-1',
+        'Funds source': 'External wallet',
+        'Funds destination': 'Vault',
+        'From currency': '',
+        'From amount': '',
+        'To currency': 'ETH',
+        'To amount': '0,05',
+        'Status': 'Abgeschlossen',
+        'Service fee': '0,00',
+      },
+    ];
+
+    const txs = CSVParser.parseAnycoin(rows);
+    expect(txs).toHaveLength(3);
+
+    expect(txs[0].type).toBe('SELL');
+    expect(txs[0].asset).toBe('NEAR');
+    expect(txs[0].amount).toBeCloseTo(5.18683657, 8);
+    expect(txs[0].priceEur).toBeCloseTo(25.0, 2);
+
+    expect(txs[1].type).toBe('TRANSFER_OUT');
+    expect(txs[1].asset).toBe('BTC');
+    expect(txs[1].amount).toBeCloseTo(0.00104, 8);
+
+    expect(txs[2].type).toBe('TRANSFER_IN');
+    expect(txs[2].asset).toBe('ETH');
+    expect(txs[2].amount).toBeCloseTo(0.05, 8);
+  });
+
+  it('sollte bei Bitpanda Anführungszeichen um den Benutzernamen entfernen und bei Ledger Live reine Fee-Operationen als FEE parsen', async () => {
+    const bitpandaRaw = `Disclaimer: All data is without guarantee
+"Sebastian Schmidt, 1989-08-26"
+"s_schmidt@outlook.de"
+Account opened at: 2021-05-07T18:24:41+02:00
+Venue: Bitpanda
+Transaction ID,Timestamp,"Transaction Type",In/Out,"Amount Fiat",Fiat,"Amount Asset",Asset,"Asset market price","Asset market price currency","Asset class","Product ID",Fee,"Fee asset"
+T1,2025-11-09T18:49:17+01:00,buy,incoming,10.00,EUR,0.00011,BTC,90000.00,EUR,Crypto,BTC-EUR,0.00,EUR`;
+
+    const parsed = await CSVParser.parseRawCSV(bitpandaRaw);
+    expect(parsed.metadata?.userName).toBe('Sebastian Schmidt');
+    const bpTxs = CSVParser.parseBitpanda(parsed.rows, parsed.metadata);
+    expect(bpTxs[0].exchange).toBe('Bitpanda (Sebastian Schmidt)');
+
+    const ledgerRows = [
+      {
+        'Operation Date': '2025-06-03 18:49:18',
+        'Status': 'Confirmed',
+        'Currency Ticker': 'ATOM',
+        'Operation Type': 'DELEGATE',
+        'Operation Amount': '0.015213',
+        'Operation Fees': '0.015213',
+        'Account Name': 'Cosmos',
+        'Countervalue Value': '0.05',
+      },
+      {
+        'Operation Date': '2025-06-03 18:50:00',
+        'Status': 'Confirmed',
+        'Currency Ticker': 'ETH',
+        'Operation Type': 'OUT',
+        'Operation Amount': '-0.5',
+        'Operation Fees': '0.001',
+        'Account Name': 'Ethereum',
+        'Countervalue Value': '1500.00',
+      },
+    ];
+    const ledgerTxs = CSVParser.parseLedger(ledgerRows);
+    expect(ledgerTxs).toHaveLength(2);
+    expect(ledgerTxs[0].type).toBe('FEE');
+    expect(ledgerTxs[0].feeEur).toBe(0);
+    expect(ledgerTxs[1].type).toBe('TRANSFER_OUT');
+    expect(ledgerTxs[1].feeEur).toBeCloseTo(3.0, 2); // 0.001 ETH * (1500 / 0.5) EUR/ETH
+  });
+
 });
 

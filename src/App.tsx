@@ -326,16 +326,47 @@ export const App: React.FC = () => {
     }
   };
 
-  // Handle newly imported transactions
+  // Handle newly imported transactions (deduplicate both by ID and by shifted-row content occurrences)
   const handleImportComplete = async (newTxs: Transaction[], _sourceName: string) => {
     try {
-      await LocalDB.saveTransactions(newTxs);
-
       const txMap = new Map<string, Transaction>();
-      transactions.forEach((tx) => txMap.set(tx.id, tx));
-      newTxs.forEach((tx) => txMap.set(tx.id, tx));
-      const updatedTxs = Array.from(txMap.values());
+      const existingCounts = new Map<string, number>();
+      const makeContentKey = (tx: Transaction) =>
+        `${(tx.exchange || '').trim().toLowerCase()}|${tx.timestamp}|${tx.type}|${tx.asset.trim().toUpperCase()}|${tx.amount.toFixed(8)}`;
 
+      transactions.forEach((tx) => {
+        txMap.set(tx.id, tx);
+        const k = makeContentKey(tx);
+        existingCounts.set(k, (existingCounts.get(k) || 0) + 1);
+      });
+
+      const batchCounts = new Map<string, number>();
+      const txsToSave: Transaction[] = [];
+
+      newTxs.forEach((tx) => {
+        if (txMap.has(tx.id)) {
+          txMap.set(tx.id, tx);
+          txsToSave.push(tx);
+          return;
+        }
+        const k = makeContentKey(tx);
+        const occIdx = batchCounts.get(k) || 0;
+        batchCounts.set(k, occIdx + 1);
+        const existingCount = existingCounts.get(k) || 0;
+
+        // Überspringe Zeilen, die durch eine verschobene CSV-Zeilennummer neue IDs erhalten haben
+        if (occIdx < existingCount) {
+          return;
+        }
+
+        txMap.set(tx.id, tx);
+        txsToSave.push(tx);
+      });
+
+      if (txsToSave.length > 0) {
+        await LocalDB.saveTransactions(txsToSave);
+      }
+      const updatedTxs = Array.from(txMap.values());
       setTransactions(updatedTxs);
     } catch (err) {
       alert('Fehler beim lokalen Speichern der importierten Daten: ' + err);

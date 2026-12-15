@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.1.2 (2026-12-15)
+- **Schnittstellen-Härtung & Dublettenschutz:**
+  - **Anycoin Direct:** EN/NL-Header-Unterstützung, saubere `VaultTransfer`-Richtungserkennung (`Funds source` → `Funds destination` als `TRANSFER_OUT`/`TRANSFER_IN`) sowie korrekte Ausgangs-Assets im Fallback.
+  - **Ledger Live:** Reine Gebühren-Operationen (`FEES`, `DELEGATE`, `VOTE` mit `Amount == Fees`) werden als `FEE` statt `TRANSFER_IN` erfasst; Coin-Gebühren werden über den Gegenwert in EUR umgerechnet.
+  - **Bitpanda:** Anführungszeichen um den Benutzernamen in den CSV-Metadaten werden entfernt.
+  - **CSV-Re-Import:** Inhaltliche Deduplizierung im Import-Handler verhindert Duplikate bei verschobenen CSV-Zeilenindizes.
+
 ## v2.1.1 (2026-12-15)
 - **Windows System-Tray-Modus (Feedbackhub-Stil):** `Kryptotracker.exe` läuft nun standardmäßig dauerhaft im Windows-System-Tray (nativer 64-Bit-Win32-Tray mit `Shell_NotifyIconW`, automatischer Explorer-Neustart-Wiederherstellung, eigenem Kryptotracker-Icon, Browser-Öffnung per Klick sowie Kontextmenü zum Öffnen, LAN-URL kopieren, Kurse aktualisieren und Beenden; `--headless` für stillen Autostart, `--window` optional für natives WebView2-Fenster).
 

@@ -245,11 +245,11 @@ export class CSVParser {
         // Extract userName from Line 2 (index 1) - e.g. "Sebastian Schmidt, 1989-08-26"
         if (lines.length > 1) {
           const parts = lines[1].split(',');
-          userName = parts[0].trim();
+          userName = parts[0].replace(/^"+|"+$/g, '').trim();
         }
         // Extract userId from Line 3 (index 2) - e.g. "s_schmidt@outlook.de"
         if (lines.length > 2) {
-          userId = lines[2].trim();
+          userId = lines[2].replace(/^"+|"+$/g, '').trim();
         }
         metadata = {
           userName,
@@ -418,31 +418,53 @@ export class CSVParser {
       if (isNaN(rawAmountNum)) continue;
 
       const amount = Math.abs(rawAmountNum);
-      const feeEur = parseFloat((rawFee || '0').replace(/[^0-9.-]+/g, ''));
+      const rawFeeParsed = Math.abs(parseFloat((rawFee || '0').replace(/[^0-9.-]+/g, '')));
+      const rawFeeCrypto = isNaN(rawFeeParsed) ? 0 : rawFeeParsed;
 
       // Countervalue parser
       const rawFiat = row['Countervalue Value'] || row['countervalue value'] || 
                      row['Countervalue Amount'] || row['countervalue amount'] || 
                      row['Operation Value'] || row['operation value'] || 
                      row['Countervalue at Operation Date'] || row['countervalue at operation date'] || '0';
-      const priceEur = Math.abs(parseFloat(rawFiat.replace(/[^0-9.-]+/g, '')));
+      const parsedPriceEur = Math.abs(parseFloat(rawFiat.replace(/[^0-9.-]+/g, '')));
+      const priceEur = isNaN(parsedPriceEur) ? 0 : parsedPriceEur;
+
+      // Ledger Live logs pure fee operations (e.g. FEES, Cosmos DELEGATE/VOTE, Base contract calls)
+      // with positive Operation Amount === Operation Fees. Treat those as FEE outflows instead of TRANSFER_IN.
+      const isFeeOnlyOp =
+        rawType === 'FEES' ||
+        rawType === 'FEE' ||
+        (rawFeeCrypto > 0 &&
+          Math.abs(amount - rawFeeCrypto) <= 1e-9 &&
+          (rawType.includes('DELEGATE') ||
+            rawType.includes('VOTE') ||
+            rawType.includes('OPT') ||
+            rawType.includes('CONTRACT') ||
+            rawType.includes('FEE')));
 
       // Map Ledger types to our internal transaction types
-      const type = CSVParser.determineTransactionType(
-        rawType,
-        rawAmountNum < 0 ? 'TRANSFER_OUT' : 'TRANSFER_IN'
-      );
+      const type: Transaction['type'] = isFeeOnlyOp
+        ? 'FEE'
+        : CSVParser.determineTransactionType(
+            rawType,
+            rawAmountNum < 0 ? 'TRANSFER_OUT' : 'TRANSFER_IN'
+          );
+
+      // Operation Fees in Ledger CSVs are denominated in the asset unit; convert to EUR when countervalue exists.
+      const feeEur = !isFeeOnlyOp && rawFeeCrypto > 0 && amount > 0 && priceEur > 0
+        ? (rawFeeCrypto * priceEur) / amount
+        : 0;
 
       const exchangeName = accountName ? `Ledger Live (${accountName})` : 'Ledger Live';
 
       txs.push({
-        id: generateDeterministicId(exchangeName, timestamp, type, asset, amount, isNaN(priceEur) ? 0 : priceEur, isNaN(feeEur) ? 0 : feeEur, i),
+        id: generateDeterministicId(exchangeName, timestamp, type, asset, amount, priceEur, feeEur, i),
         timestamp: new Date(timestamp).toISOString(),
         type,
         asset: normalizeAssetName(asset),
         amount,
-        priceEur: isNaN(priceEur) ? 0 : priceEur,
-        feeEur: isNaN(feeEur) ? 0 : feeEur,
+        priceEur,
+        feeEur,
         exchange: exchangeName,
       });
     }
@@ -885,15 +907,15 @@ export class CSVParser {
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
 
-      const rawDate = findCol(row, ['datum']);
-      const rawTime = findCol(row, ['uhrzeit']);
-      const rawType = findCol(row, ['auftragstyp']).toUpperCase();
+      const rawDate = findCol(row, ['datum', 'date']);
+      const rawTime = findCol(row, ['uhrzeit', 'time']);
+      const rawType = findCol(row, ['auftragstyp', 'ordertype', 'order type']).toUpperCase();
       const status = findCol(row, ['status der bestellung', 'status']).toLowerCase();
 
       if (!rawDate) continue;
 
       // Skip cancelled and refunded orders (pending orders are processed)
-      if (status.includes('storniert') || status.includes('rstattung')) {
+      if (status.includes('storniert') || status.includes('rstattung') || status.includes('cancel') || status.includes('refund')) {
         continue;
       }
 
@@ -906,14 +928,14 @@ export class CSVParser {
         timestamp = parseSafeDate(rawDate);
       }
 
-      // Read currencies and amounts (exact header names from the CSV)
-      const fromCurrency = findCol(row, ['von-währung', 'von währung']).toUpperCase();
-      const fromAmountStr = findCol(row, ['von-betrag', 'von betrag']);
-      const toCurrency = findCol(row, ['bis-währung', 'bis währung']).toUpperCase();
-      const toAmountStr = findCol(row, ['bis-betrag', 'bis betrag']);
+      // Read currencies and amounts (DE, EN & NL headers supported by detectExchangeFormat)
+      const fromCurrency = findCol(row, ['von-währung', 'von währung', 'van-valuta', 'from currency', 'stü-währung', 'stk-währung']).toUpperCase();
+      const fromAmountStr = findCol(row, ['von-betrag', 'von betrag', 'van-bedrag', 'from amount', 'stü-betrag', 'stk-betrag']);
+      const toCurrency = findCol(row, ['bis-währung', 'bis währung', 'naar-valuta', 'to currency']).toUpperCase();
+      const toAmountStr = findCol(row, ['bis-betrag', 'bis betrag', 'naar-bedrag', 'to amount']);
 
-      // Fee from Servicegebühr column
-      const feeStr = findCol(row, ['servicegebühr', 'servicegeb']);
+      // Fee from Servicegebühr / Service fee column
+      const feeStr = findCol(row, ['servicegebühr', 'servicegeb', 'service fee', 'fee']);
 
       // Transaction ID and funds info
       const txId = findCol(row, ['transaktions id', 'transaktions-id']);
@@ -1015,16 +1037,31 @@ export class CSVParser {
         // FiatWithdraw / FiatDeposit: EUR ↔ EUR, skip
         continue;
       } else if (rawType.includes('TRANSFER')) {
-        type = 'TRANSFER_IN';
-        asset = toCurrency || fromCurrency;
-        amount = Math.abs(toAmount || fromAmount);
+        const srcLower = fundsSource.toLowerCase();
+        const dstLower = fundsDest.toLowerCase();
+        if (srcLower.includes('vault') && dstLower.includes('vault')) {
+          // Interne Vault-Umbuchung ohne Asset-Änderung überspringen
+          continue;
+        }
+        const isOutflow =
+          rawType.includes('OUT') ||
+          rawType.includes('WITHDRAW') ||
+          rawType.includes('SEND') ||
+          (srcLower.includes('vault') && Boolean(dstLower) && !dstLower.includes('vault')) ||
+          (!toCurrency && Boolean(fromCurrency));
+        type = isOutflow ? 'TRANSFER_OUT' : 'TRANSFER_IN';
+        asset = isOutflow ? (fromCurrency || toCurrency) : (toCurrency || fromCurrency);
+        amount = isOutflow ? Math.abs(fromAmount || toAmount) : Math.abs(toAmount || fromAmount);
         priceEur = 0;
-        feeEur = 0;
+        feeEur = Math.abs(fee);
       } else {
         type = CSVParser.determineTransactionType(rawType, 'BUY');
-        asset = toCurrency || fromCurrency;
-        amount = Math.abs(toAmount || fromAmount);
-        priceEur = isFiatLikeFrom ? Math.abs(fromAmount) : 0;
+        const isOut = type === 'SELL' || type === 'TRANSFER_OUT' || type === 'FEE';
+        asset = isOut ? (fromCurrency || toCurrency) : (toCurrency || fromCurrency);
+        amount = isOut ? Math.abs(fromAmount || toAmount) : Math.abs(toAmount || fromAmount);
+        priceEur = isOut
+          ? (isFiatLikeTo ? Math.abs(toAmount) : 0)
+          : (isFiatLikeFrom ? Math.abs(fromAmount) : 0);
         feeEur = Math.abs(fee);
       }
 

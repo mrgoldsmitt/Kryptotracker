@@ -35,7 +35,7 @@ if defined ISCC (
     echo [*] Schritt 2: Erstelle Setup-Installationsdatei mit Inno Setup...
     "%ISCC%" installer.iss
     if %errorlevel% equ 0 (
-        echo [FERTIG!] Installer erstellt in: installer_output\Kryptotracker_Setup_v2.1.1.exe
+        echo [FERTIG!] Installer erstellt in: installer_output\Kryptotracker_Setup_v2.1.2.exe
     )
 ) else (
     echo [HINWEIS] Inno Setup 6 nicht gefunden. Standalone EXE liegt unter dist_windows\Kryptotracker\Kryptotracker.exe

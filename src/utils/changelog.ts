@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.1';
+export const APP_VERSION = '2.1.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,17 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.1.2',
+    date: '2026-12-15',
+    title: 'Schnittstellen-Härtung (Anycoin, Ledger Live, Bitpanda) & Dublettenschutz',
+    highlights: [
+      'Anycoin Direct Parser erweitert: EN/NL-Header-Unterstützung, korrekte Auswertung von VaultTransfer-Richtungen (TRANSFER_OUT vs. TRANSFER_IN) und sichere Ausgangsspalten bei Withdraw/Sell.',
+      'Ledger Live Parser verbessert: Reine Gebühren-Operationen (FEES, Cosmos DELEGATE/VOTE) werden als FEE statt fälschlich als TRANSFER_IN erfasst; Coin-Gebühren werden mit Gegenwert in EUR umgerechnet.',
+      'Bitpanda Parser: Führende/schließende Anführungszeichen um Metadaten-Benutzernamen entfernt.',
+      'Inhaltliche Re-Import-Deduplizierung beim CSV-Import verhindert Duplikate bei verschobenen Zeilenindizes.',
+    ],
+  },
   {
     version: '2.1.1',
     date: '2026-12-15',
