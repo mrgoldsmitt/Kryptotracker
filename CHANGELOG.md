@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.3.2 (2026-12-15)
+- **Hotfix (`src/index.css`):** `@media (min-width: 640px)` für `.kt-mobile-dock` ergänzt, damit das mobile Bottom-Dock auf Desktop-Bildschirmen strikt ausgeblendet bleibt.
+
 ## v2.3.1 (2026-12-15)
 - **Hotfix (`src/components/Dashboard.tsx`):** React-Hook-Reihenfolge-Fehler (`useMemo` nach frühem Return im Ladezustand) behoben, der beim Wechsel vom Lade-Spinner zum Dashboard eine weiße Seite verursachte.
 

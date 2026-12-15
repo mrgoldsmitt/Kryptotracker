@@ -879,3 +879,9 @@ body[data-theme="dark-gray"] .kt-mobile-dock {
 .kt-mobile-dock-item.active svg {
   transform: scale(1.08);
 }
+
+@media (min-width: 640px) {
+  .kt-mobile-dock {
+    display: none !important;
+  }
+}

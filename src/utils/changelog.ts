@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.1';
+export const APP_VERSION = '2.3.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,14 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.3.2',
+    date: '2026-12-15',
+    title: 'Hotfix: Mobiles Dock auf Desktop ausgeblendet',
+    highlights: [
+      'CSS-Media-Query für .kt-mobile-dock ergänzt, sodass die schwebende Bottom-Button-Leiste strikt nur in der mobilen Ansicht (< 640px) erscheint und nicht mehr auf dem Desktop.',
+    ],
+  },
   {
     version: '2.3.1',
     date: '2026-12-15',
