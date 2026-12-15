@@ -90,44 +90,90 @@ def test_bitvavo_signing_and_history_mapping():
 def test_bitpanda_public_operations_mapping():
     conn = BitpandaConnector("bp-key", {"EUR": 1.0, "USD": 1.10})
     mock_client = AsyncMock()
-    mock_client.get.return_value = _mock_resp(
-        {
-            "data": [
-                {
-                    "id": "bp-op-1",
-                    "attributes": {
-                        "type": "buy",
-                        "asset_class": "cryptocurrency",
-                        "asset_symbol": "ETH",
-                        "amount_asset": "0.1",
-                        "amount_fiat": "250.00",
-                        "fiat_symbol": "EUR",
-                        "fee_fiat": "3.50",
-                        "time": {"date_iso8601": "2026-04-01T12:00:00Z"},
+    mock_client.get.side_effect = [
+        _mock_resp(
+            {
+                "data": [
+                    {
+                        "operation_id": "op-sp-1",
+                        "operation_type": "savings_plan",
+                        "transactions": [
+                            {
+                                "transaction_id": "leg-fiat",
+                                "currency_id": "eur-uuid",
+                                "wallet_type": "MAIN",
+                                "asset_amount": {"value": "20.00", "currency_id": "eur-uuid"},
+                                "transaction_type": "buy",
+                                "flow": "OUTGOING",
+                                "credited_at": "2026-12-01T19:16:57.863Z",
+                                "trade": {"trade_id": "tr-1", "fee": {"value": "0.20"}, "to_eur_rate": "1"},
+                            },
+                            {
+                                "transaction_id": "leg-btc",
+                                "asset_id": "btc-uuid",
+                                "wallet_type": "MAIN",
+                                "asset_amount": {"value": "0.00035131", "asset_id": "btc-uuid"},
+                                "transaction_type": "buy",
+                                "flow": "INCOMING",
+                                "credited_at": "2026-12-01T19:16:57.863Z",
+                                "trade": {"trade_id": "tr-1", "fee": {"value": "0.20"}, "to_eur_rate": "1"},
+                            },
+                        ],
                     },
-                },
-                {
-                    "id": "bp-stock",
-                    "attributes": {
-                        "type": "buy",
-                        "asset_class": "stock",
-                        "asset_symbol": "AAPL",
-                        "amount_asset": "1.0",
-                        "amount_fiat": "200.00",
+                    {
+                        "operation_id": "op-rew-1",
+                        "operation_type": "reward",
+                        "transactions": [
+                            {
+                                "transaction_id": "leg-rew",
+                                "asset_id": "usdc-uuid",
+                                "wallet_type": "STAKING",
+                                "asset_amount": {"value": "0.05", "asset_id": "usdc-uuid"},
+                                "flow": "INCOMING",
+                                "credited_at": "2026-12-08T16:11:37Z",
+                            }
+                        ],
                     },
-                },
-            ],
-            "meta": {"next_cursor": None},
-        }
-    )
+                    {
+                        "operation_id": "op-stake-skip",
+                        "operation_type": "stake",
+                        "transactions": [
+                            {
+                                "transaction_id": "leg-stake",
+                                "asset_id": "usdc-uuid",
+                                "asset_amount": {"value": "39.0", "asset_id": "usdc-uuid"},
+                                "flow": "OUTGOING",
+                                "credited_at": "2026-09-26T15:04:46Z",
+                            }
+                        ],
+                    },
+                ],
+                "next_cursor": None,
+                "has_next_page": False,
+            }
+        ),
+        _mock_resp(
+            {
+                "data": [
+                    {"id": "btc-uuid", "symbol": "BTC", "group": "coin", "type": "cryptocoin"},
+                    {"id": "usdc-uuid", "symbol": "USDC", "group": "coin", "type": "cryptocoin"},
+                ],
+                "next_cursor": None,
+                "has_next_page": False,
+            }
+        ),
+    ]
 
     txs = asyncio.run(conn.fetch_transactions(mock_client))
-    assert len(txs) == 1
+    assert len(txs) == 2
     assert txs[0]["exchange"] == "Bitpanda"
     assert txs[0]["type"] == "BUY"
-    assert txs[0]["asset"] == "ETH"
-    assert txs[0]["priceEur"] == pytest.approx(250.0)
-    assert txs[0]["feeEur"] == pytest.approx(3.5)
+    assert txs[0]["asset"] == "BTC"
+    assert txs[0]["amount"] == pytest.approx(0.00035131)
+    assert txs[0]["priceEur"] == pytest.approx(20.0)
+    assert txs[0]["feeEur"] == pytest.approx(0.20)
+    assert txs[1]["type"] == "STAKING"
+    assert txs[1]["asset"] == "USDC"
 
 
 def test_coinbase_cdp_jwt_and_transactions_mapping():

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.2.2 (2026-12-15)
+- **Bitvavo & Bitpanda API-Sync-Fixes (`backend/exchange_sync.py`):**
+  - Bitvavo `/v2/account/history` setzt nun standardmäßig `fromDate=2020-01-01`, um die vollständige Historie statt nur der letzten 24h abzurufen.
+  - Bitpanda Public API v1 (`/v1/operations`) parst nun das verschachtelte `transactions`-Leg-Schema inkl. `/v1/assets`-UUID-Auflösung (Sparpläne, Käufe, Verkäufe, Swaps, Staking-Rewards, Airdrops; interne `stake`- und `margin_trading`-Buchungen werden sauber ausgefiltert).
+  - Deduplizierung erkennt exakte CET/CEST-1h/2h-Offsets zwischen alten CSV-Importen und API-UTC-Zeitstempeln.
+
 ## v2.2.1 (2026-12-15)
 - **Automatischer Börsen-Serverzeit-Abgleich (`backend/exchange_sync.py`):** Bitvavo (`/v2/time`), Binance (`/api/v3/time`) und Coinbase (`/v2/time`) ermitteln automatisch den Zeitversatz zur lokalen PC-Uhr; zusätzlich `Bitvavo-Access-Window` auf `60000 ms` und Binance `recvWindow` auf `30000 ms` erhöht.
 

@@ -273,14 +273,15 @@ class BitvavoConnector:
         data = await self._get(client, "/v2/account")
         return {"ok": True, "message": "Bitvavo-Verbindung erfolgreich (Read-Only).", "details": {"fees": data.get("fees")}}
 
+    DEFAULT_FROM_DATE_MS = 1577836800000  # 2020-01-01T00:00:00Z
+
     async def fetch_transactions(self, client: httpx.AsyncClient, since_ms: Optional[int] = None) -> List[Dict[str, Any]]:
         txs: List[Dict[str, Any]] = []
         page = 1
-        max_pages = 50
+        max_pages = 100
+        from_date = int(since_ms) if (since_ms and since_ms > 0) else self.DEFAULT_FROM_DATE_MS
         while page <= max_pages:
-            params: Dict[str, Any] = {"page": page, "maxItems": 100}
-            if since_ms and since_ms > 0:
-                params["fromDate"] = int(since_ms)
+            params: Dict[str, Any] = {"page": page, "maxItems": 100, "fromDate": from_date}
             data = await self._get(client, "/v2/account/history", params=params)
             items = data.get("items", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
             if not items:
@@ -409,19 +410,58 @@ class BitpandaConnector:
             return await self._fetch_legacy(client)
         raise RuntimeError(f"Bitpanda API Fehler (HTTP {resp.status_code}): {resp.text[:200]}")
 
+    async def _resolve_crypto_assets(
+        self,
+        client: httpx.AsyncClient,
+        needed_ids: set,
+    ) -> Dict[str, Dict[str, Any]]:
+        """Resolve Bitpanda Public API asset UUIDs to symbol & type via /v1/assets?group=coin|token."""
+        resolved: Dict[str, Dict[str, Any]] = {}
+        if not needed_ids:
+            return resolved
+        for group in ("coin", "token"):
+            if needed_ids.issubset(resolved.keys()):
+                break
+            cursor: Optional[str] = None
+            for _ in range(30):
+                params: Dict[str, Any] = {"page_size": 100, "group": group}
+                if cursor:
+                    params["cursor"] = cursor
+                resp = await client.get(
+                    f"{self.PUBLIC_BASE}/v1/assets",
+                    params=params,
+                    headers=self._headers(),
+                    timeout=20.0,
+                )
+                if resp.status_code >= 400:
+                    break
+                payload = resp.json()
+                for a in payload.get("data", []):
+                    aid = a.get("id")
+                    if aid:
+                        resolved[aid] = a
+                if needed_ids.issubset(resolved.keys()):
+                    break
+                next_c = payload.get("next_cursor")
+                if not payload.get("has_next_page") or not next_c:
+                    break
+                cursor = next_c
+        return resolved
+
     async def _fetch_public_operations(self, client: httpx.AsyncClient, first_page: Dict[str, Any]) -> List[Dict[str, Any]]:
-        txs: List[Dict[str, Any]] = []
+        all_ops: List[Dict[str, Any]] = []
         data = first_page
         pages = 0
         while pages < 50:
             pages += 1
             items = data.get("data", []) if isinstance(data, dict) else []
-            for item in items:
-                mapped = self._map_public_op(item)
-                if mapped:
-                    txs.append(mapped)
-            next_cursor = (data.get("meta") or {}).get("next_cursor") if isinstance(data, dict) else None
-            if not next_cursor:
+            all_ops.extend(items)
+            next_cursor = (
+                data.get("next_cursor")
+                or ((data.get("meta") or {}).get("next_cursor") if isinstance(data.get("meta"), dict) else None)
+            ) if isinstance(data, dict) else None
+            has_next = data.get("has_next_page", True) if isinstance(data, dict) else False
+            if not next_cursor or not has_next:
                 break
             resp = await client.get(
                 f"{self.PUBLIC_BASE}/v1/operations",
@@ -432,7 +472,147 @@ class BitpandaConnector:
             if resp.status_code >= 400:
                 break
             data = resp.json()
+
+        # Collect all asset UUIDs from nested Public API v1 transactions
+        needed_ids = set()
+        for op in all_ops:
+            for leg in op.get("transactions") or []:
+                aid = leg.get("asset_id") or (leg.get("asset_amount") or {}).get("asset_id")
+                if aid:
+                    needed_ids.add(aid)
+
+        asset_map = await self._resolve_crypto_assets(client, needed_ids)
+
+        txs: List[Dict[str, Any]] = []
+        for op in all_ops:
+            if isinstance(op.get("transactions"), list):
+                txs.extend(self._map_public_v1_operation(op, asset_map))
+            else:
+                mapped = self._map_public_op(op)
+                if mapped:
+                    txs.append(mapped)
         return txs
+
+    def _map_public_v1_operation(
+        self,
+        op: Dict[str, Any],
+        asset_map: Dict[str, Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        op_id = str(op.get("operation_id") or "")
+        op_type = str(op.get("operation_type") or "").strip().lower()
+        legs = op.get("transactions") or []
+
+        # Skip internal staking moves and margin/leverage operations (spot portfolio parity with CSV parser)
+        if op_type in ("stake", "unstake") or op_type.startswith("margin_trading"):
+            return []
+
+        results: List[Dict[str, Any]] = []
+
+        # Trade-like operations: group legs by trade_id (buy, sell, savings_plan, swap)
+        if op_type in ("buy", "sell", "savings_plan", "swap", "trade"):
+            by_trade: Dict[str, List[Dict[str, Any]]] = {}
+            for leg in legs:
+                if str(leg.get("wallet_type") or "").upper() in ("MARGIN", "MARGIN_CREDIT"):
+                    continue
+                tid = str((leg.get("trade") or {}).get("trade_id") or op_id)
+                by_trade.setdefault(tid, []).append(leg)
+
+            for tid, trade_legs in by_trade.items():
+                crypto_leg = None
+                fiat_leg = None
+                for leg in trade_legs:
+                    if leg.get("asset_id"):
+                        crypto_leg = leg
+                    elif leg.get("currency_id"):
+                        fiat_leg = leg
+                if not crypto_leg:
+                    continue
+
+                aid = crypto_leg.get("asset_id")
+                a_meta = asset_map.get(aid)
+                if not a_meta or str(a_meta.get("type") or "").lower() != "cryptocoin":
+                    continue
+                symbol = normalize_asset(str(a_meta.get("symbol") or ""))
+                if not symbol or symbol in FIAT_CURRENCIES:
+                    continue
+
+                amount = abs(_safe_float((crypto_leg.get("asset_amount") or {}).get("value")))
+                if amount <= 0:
+                    continue
+
+                leg_tx_type = str(crypto_leg.get("transaction_type") or "").lower()
+                flow = str(crypto_leg.get("flow") or "").upper()
+                if leg_tx_type == "buy" or (not leg_tx_type and flow == "INCOMING"):
+                    tx_type = "BUY"
+                elif leg_tx_type == "sell" or (not leg_tx_type and flow == "OUTGOING"):
+                    tx_type = "SELL"
+                else:
+                    continue
+
+                trade_info = crypto_leg.get("trade") or (fiat_leg.get("trade") if fiat_leg else {}) or {}
+                to_eur = _safe_float(trade_info.get("to_eur_rate"), 1.0) or 1.0
+                fiat_val = abs(_safe_float((fiat_leg.get("asset_amount") or {}).get("value"))) if fiat_leg else 0.0
+                if fiat_val <= 0:
+                    rate = abs(_safe_float(trade_info.get("rate_with_fee") or trade_info.get("rate")))
+                    fiat_val = amount * rate
+                price_eur = fiat_val * to_eur
+                fee_eur = abs(_safe_float((trade_info.get("fee") or {}).get("value"))) * to_eur
+                ts = _to_iso_utc(crypto_leg.get("credited_at") or crypto_leg.get("created_at"))
+                leg_id = str(crypto_leg.get("transaction_id") or tid)
+
+                results.append({
+                    "id": _make_api_tx_id("bitpanda", leg_id),
+                    "timestamp": ts,
+                    "type": tx_type,
+                    "asset": symbol,
+                    "amount": amount,
+                    "priceEur": round(price_eur, 6),
+                    "feeEur": round(fee_eur, 6),
+                    "exchange": "Bitpanda",
+                    "notes": f"Bitpanda API ({op_type}) | TX: {leg_id}",
+                })
+            return results
+
+        # Single-leg operations: reward, giveaway, deposit, withdrawal
+        for leg in legs:
+            aid = leg.get("asset_id")
+            if not aid:
+                continue  # pure fiat currency_id leg
+            a_meta = asset_map.get(aid)
+            if not a_meta or str(a_meta.get("type") or "").lower() != "cryptocoin":
+                continue
+            symbol = normalize_asset(str(a_meta.get("symbol") or ""))
+            if not symbol or symbol in FIAT_CURRENCIES:
+                continue
+            amount = abs(_safe_float((leg.get("asset_amount") or {}).get("value")))
+            if amount <= 0:
+                continue
+            flow = str(leg.get("flow") or "").upper()
+            if op_type == "reward":
+                tx_type = "STAKING"
+            elif op_type == "giveaway":
+                tx_type = "AIRDROP"
+            elif op_type == "deposit" or (op_type == "transfer" and flow == "INCOMING"):
+                tx_type = "TRANSFER_IN"
+            elif op_type == "withdrawal" or (op_type == "transfer" and flow == "OUTGOING"):
+                tx_type = "TRANSFER_OUT"
+            else:
+                continue
+
+            ts = _to_iso_utc(leg.get("credited_at") or leg.get("created_at"))
+            leg_id = str(leg.get("transaction_id") or op_id)
+            results.append({
+                "id": _make_api_tx_id("bitpanda", leg_id),
+                "timestamp": ts,
+                "type": tx_type,
+                "asset": symbol,
+                "amount": amount,
+                "priceEur": 0.0,
+                "feeEur": 0.0,
+                "exchange": "Bitpanda",
+                "notes": f"Bitpanda API ({op_type}) | TX: {leg_id}",
+            })
+        return results
 
     def _map_public_op(self, item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         attrs = item.get("attributes") if isinstance(item.get("attributes"), dict) else item
@@ -1067,7 +1247,9 @@ class ExchangeSyncService:
             for idx, ex_epoch in enumerate(candidates):
                 if idx in used:
                     continue
-                if abs(inc_epoch - ex_epoch) <= 5.0:
+                diff = abs(inc_epoch - ex_epoch)
+                # Match exact timestamp (±5s) or CET/CEST 1h/2h timezone offset from legacy CSV imports
+                if diff <= 5.0 or abs(diff - 3600.0) <= 5.0 or abs(diff - 7200.0) <= 5.0:
                     used.add(idx)
                     found_dup = True
                     break

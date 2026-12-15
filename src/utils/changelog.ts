@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.1';
+export const APP_VERSION = '2.2.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,16 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.2.2',
+    date: '2026-12-15',
+    title: 'Bitvavo Komplett-Historie & Bitpanda Public API v1 Operations-Parser',
+    highlights: [
+      'Bitvavo API Sync übergibt nun standardmäßig fromDate (ab 2020-01-01), sodass die gesamte Historie statt nur der letzten 24 Stunden abgerufen wird.',
+      'Bitpanda Public API v1 (/v1/operations) unterstützt jetzt vollständig das neue mehrteilige Operations-/Leg-Schema inkl. UUID-Asset-Auflösung (/v1/assets), Sparplänen, Swaps, Staking-Rewards und Filterung von Margin-/Stake-Umbuchungen.',
+      'CSV-zu-API-Deduplizierung erkennt zusätzlich exakte CET/CEST-Zeitzonenversätze (+1h / +2h) älterer CSV-Exporte zuverlässig als Duplikate.',
+    ],
+  },
   {
     version: '2.2.1',
     date: '2026-12-15',

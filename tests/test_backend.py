@@ -159,7 +159,7 @@ def test_fastapi_endpoints():
 
     r_ver = client.get("/api/version")
     assert r_ver.status_code == 200
-    assert r_ver.json()["version"] == "2.2.1"
+    assert r_ver.json()["version"] == "2.2.2"
 
     import logging
     logging.getLogger("Kryptotracker.test").error("Test-Fehlermeldung für Diagnose-Log")
