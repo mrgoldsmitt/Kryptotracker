@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.3';
+export const APP_VERSION = '2.3.4';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,15 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.3.4',
+    date: '2026-12-16',
+    title: 'Smoothe Seitenleiste vom rechten Rand & Ledger-Spaltensortierung',
+    highlights: [
+      'Filter-Seitenleiste wischt nun über natives Scroll-Snap sauber vom rechten Bildschirmrand nach links rein und unterstützt in der PWA eine smoothe Finger-Wischgeste (rechts nach links zum Öffnen, links nach rechts zum Schließen).',
+      'Alle Datenspalten im Ledger (Datum, Börse/Wallet, Typ, Asset, Menge, Wert in EUR, Gebühr EUR) sind jetzt direkt über die Spaltenköpfe auf- und absteigend sortierbar (inkl. Sortierleiste in der Smartphone-Ansicht).',
+    ],
+  },
   {
     version: '2.3.3',
     date: '2026-12-15',

@@ -1111,6 +1111,7 @@ export const App: React.FC = () => {
       {/* Feedbackhub-style Right Filter Sidebar Drawer */}
       <FilterDrawer
         isOpen={isFilterDrawerOpen}
+        onOpen={() => setIsFilterDrawerOpen(true)}
         onClose={() => setIsFilterDrawerOpen(false)}
         filters={portfolioFilters}
         onChangeFilters={handleChangePortfolioFilters}

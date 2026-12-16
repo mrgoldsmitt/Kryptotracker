@@ -631,18 +631,18 @@ h1, h2, h3, h4, .font-display {
 }
 
 .kt-drawer-dialog {
+  --drawer-width: min(380px, 86dvw, 100dvw - 24px);
+  --drawer-backdrop: 0;
   inset: 0;
-  inline-size: 100vw;
-  block-size: 100dvh;
+  inline-size: auto;
+  block-size: auto;
   max-inline-size: none;
   max-block-size: none;
   margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
-  overflow: hidden;
-  display: flex;
-  justify-content: flex-end;
+  overflow: visible;
 }
 
 .kt-drawer-dialog:not([open]) {
@@ -652,36 +652,143 @@ h1, h2, h3, h4, .font-display {
 .kt-drawer-dialog::backdrop {
   background: var(--backdrop-bg);
   backdrop-filter: blur(4px);
-  opacity: 1;
-  transition: opacity 0.22s ease;
+  opacity: var(--drawer-backdrop);
+}
+
+.kt-drawer-scroller {
+  position: relative;
+  display: grid;
+  grid-template-columns: 100% var(--drawer-width);
+  inline-size: 100dvw;
+  block-size: 100svh;
+  overflow-x: scroll;
+  overflow-y: hidden;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  touch-action: pan-x;
+}
+
+.kt-drawer-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kt-drawer-scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+.kt-drawer-scroller::before {
+  content: '';
+  scroll-snap-align: start;
+  scroll-initial-target: nearest;
 }
 
 .kt-drawer-sheet {
-  inline-size: min(380px, 92vw);
-  block-size: 100dvh;
-  margin-inline-start: auto;
+  block-size: 100svh;
   border-radius: 16px 0 0 16px;
   border-inline-start: 1px solid var(--card-border);
   display: flex;
   flex-direction: column;
-  transform: translateX(0);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+  scroll-snap-align: end;
+  scrollbar-width: none;
+  touch-action: pan-y;
 }
 
-@starting-style {
-  .kt-drawer-dialog[open]::backdrop {
-    opacity: 0;
+@supports (animation-timeline: scroll()) {
+  .kt-drawer-dialog {
+    timeline-scope: --kt-drawer-fade;
+    animation: kt-fade-drawer-backdrop linear both;
+    animation-timeline: --kt-drawer-fade;
   }
-  .kt-drawer-dialog[open] .kt-drawer-sheet {
-    transform: translateX(100%);
+
+  .kt-drawer-scroller {
+    scroll-timeline: --kt-drawer-fade x;
+  }
+
+  @property --drawer-backdrop {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 0;
+  }
+
+  @keyframes kt-fade-drawer-backdrop {
+    0% {
+      --drawer-backdrop: 0;
+    }
+    100% {
+      --drawer-backdrop: 1;
+    }
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .kt-drawer-dialog::backdrop,
-  .kt-drawer-sheet {
-    transition: none;
-  }
+/* Sortable Table Header Buttons */
+.kt-sortable-table th:has(> button) {
+  padding: 0;
+}
+
+.kt-sort-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1rem;
+  min-block-size: 44px;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.kt-sort-btn:hover {
+  color: var(--text-heading);
+  background-color: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+
+.kt-sort-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.kt-sort-btn--right {
+  justify-content: flex-end;
+}
+
+.kt-sort-indicator {
+  inline-size: 14px;
+  block-size: 14px;
+  flex-shrink: 0;
+  opacity: 0.35;
+  transition: opacity 0.15s ease, transform 0.18s ease, color 0.15s ease;
+}
+
+th[aria-sort] .kt-sort-indicator {
+  opacity: 1;
+  color: var(--primary);
+}
+
+th[aria-sort='ascending'] .kt-sort-indicator--asc,
+th[aria-sort='descending'] .kt-sort-indicator--desc {
+  opacity: 1;
+}
+
+th[aria-sort='ascending'] .kt-sort-indicator--desc,
+th[aria-sort='descending'] .kt-sort-indicator--asc {
+  opacity: 0.25;
+}
+
+.kt-sr-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .kt-segmented {

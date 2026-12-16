@@ -1,7 +1,76 @@
-import React, { useState } from 'react';
-import { Search, Edit2, Check, X, Trash2, AlertCircle, Calendar, Tag, Layers, PenLine, SlidersHorizontal } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Search,
+  Edit2,
+  Check,
+  X,
+  Trash2,
+  AlertCircle,
+  Calendar,
+  Tag,
+  Layers,
+  PenLine,
+  SlidersHorizontal,
+  ArrowUpDown,
+} from 'lucide-react';
 import type { Transaction } from '../utils/db';
 import type { PortfolioFilters } from '../utils/portfolioUtils';
+
+export type LedgerSortColumn = 'timestamp' | 'exchange' | 'type' | 'asset' | 'amount' | 'priceEur' | 'feeEur';
+export type LedgerSortDirection = 'ascending' | 'descending';
+
+const ledgerCollator = new Intl.Collator('de-DE', { numeric: true, sensitivity: 'base' });
+
+const LEDGER_COLUMNS: { key: LedgerSortColumn; label: string; align?: 'right' }[] = [
+  { key: 'timestamp', label: 'Datum & Uhrzeit' },
+  { key: 'exchange', label: 'Börse / Wallet' },
+  { key: 'type', label: 'Typ' },
+  { key: 'asset', label: 'Asset' },
+  { key: 'amount', label: 'Menge', align: 'right' },
+  { key: 'priceEur', label: 'Wert in EUR', align: 'right' },
+  { key: 'feeEur', label: 'Gebühr EUR', align: 'right' },
+];
+
+const formatTxTypeLabel = (type: Transaction['type']) => {
+  switch (type) {
+    case 'BUY':
+      return 'Kauf';
+    case 'SELL':
+      return 'Verkauf';
+    case 'STAKING':
+      return 'Staking';
+    case 'AIRDROP':
+      return 'Airdrop';
+    case 'TRANSFER_IN':
+      return 'Transfer Ein';
+    case 'TRANSFER_OUT':
+      return 'Transfer Aus';
+    case 'FEE':
+      return 'Gebühr';
+    default:
+      return type;
+  }
+};
+
+const SortIndicatorIcon: React.FC = () => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 12 16"
+    fill="none"
+    className="kt-sort-indicator"
+  >
+    <path
+      d="M6 2L9.5 6H2.5L6 2Z"
+      fill="currentColor"
+      className="kt-sort-indicator--asc"
+    />
+    <path
+      d="M6 14L2.5 10H9.5L6 14Z"
+      fill="currentColor"
+      className="kt-sort-indicator--desc"
+    />
+  </svg>
+);
 
 interface LedgerTableProps {
   transactions: Transaction[];
@@ -32,6 +101,10 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
 
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
+
+  const [sortColumn, setSortColumn] = useState<LedgerSortColumn>('timestamp');
+  const [sortDirection, setSortDirection] = useState<LedgerSortDirection>('descending');
+  const [sortStatusText, setSortStatusText] = useState('');
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<Partial<Transaction>>({});
@@ -95,9 +168,52 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
     return matchesSearch && matchesType && matchesAsset;
   });
 
-  const totalPages = Math.ceil(filteredTxs.length / itemsPerPage);
+  const sortedTxs = useMemo(() => {
+    const factor = sortDirection === 'ascending' ? 1 : -1;
+    return [...filteredTxs].sort((a, b) => {
+      let cmp = 0;
+      switch (sortColumn) {
+        case 'timestamp':
+          cmp = new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime();
+          break;
+        case 'exchange':
+          cmp = ledgerCollator.compare(a.exchange || '', b.exchange || '');
+          break;
+        case 'type':
+          cmp = ledgerCollator.compare(formatTxTypeLabel(a.type), formatTxTypeLabel(b.type));
+          break;
+        case 'asset':
+          cmp = ledgerCollator.compare(a.asset || '', b.asset || '');
+          break;
+        case 'amount':
+          cmp = (a.amount || 0) - (b.amount || 0);
+          break;
+        case 'priceEur':
+          cmp = (a.priceEur || 0) - (b.priceEur || 0);
+          break;
+        case 'feeEur':
+          cmp = (a.feeEur || 0) - (b.feeEur || 0);
+          break;
+      }
+      return factor * cmp;
+    });
+  }, [filteredTxs, sortColumn, sortDirection]);
+
+  const handleSort = (column: LedgerSortColumn) => {
+    const nextDirection: LedgerSortDirection =
+      sortColumn === column ? (sortDirection === 'ascending' ? 'descending' : 'ascending') : 'ascending';
+    setSortColumn(column);
+    setSortDirection(nextDirection);
+    setCurrentPage(1);
+    const colLabel = LEDGER_COLUMNS.find((c) => c.key === column)?.label ?? column;
+    setSortStatusText(
+      `Sortiert nach ${colLabel}, ${nextDirection === 'ascending' ? 'aufsteigend' : 'absteigend'}, ${sortedTxs.length} Einträge`
+    );
+  };
+
+  const totalPages = Math.ceil(sortedTxs.length / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
-  const paginatedTxs = filteredTxs.slice(startIndex, startIndex + itemsPerPage);
+  const paginatedTxs = sortedTxs.slice(startIndex, startIndex + itemsPerPage);
 
   const handleStartEdit = (tx: Transaction) => {
     setEditingId(tx.id);
@@ -140,26 +256,7 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
     }
   };
 
-  const formatTxType = (type: Transaction['type']) => {
-    switch (type) {
-      case 'BUY':
-        return 'Kauf';
-      case 'SELL':
-        return 'Verkauf';
-      case 'STAKING':
-        return 'Staking';
-      case 'AIRDROP':
-        return 'Airdrop';
-      case 'TRANSFER_IN':
-        return 'Transfer Ein';
-      case 'TRANSFER_OUT':
-        return 'Transfer Aus';
-      case 'FEE':
-        return 'Gebühr';
-      default:
-        return type;
-    }
-  };
+  const formatTxType = formatTxTypeLabel;
 
   return (
     <div className="w-full">
@@ -260,20 +357,40 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
           )}
         </div>
       )}
-      <div className="lt-card rounded-2xl overflow-hidden">
+      <div className="lt-card rounded-2xl overflow-hidden relative">
+        <div role="status" className="kt-sr-status">
+          {sortStatusText}
+        </div>
         {/* Desktop Table View */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="kt-sortable-table w-full text-left border-collapse text-sm">
+            <caption className="sr-only">Transaktions-Ledger</caption>
             <thead>
               <tr className="lt-table-header border-b lt-border font-display font-medium">
-                <th className="p-4">Datum &amp; Uhrzeit</th>
-                <th className="p-4">Börse / Wallet</th>
-                <th className="p-4">Typ</th>
-                <th className="p-4">Asset</th>
-                <th className="p-4 text-right">Menge</th>
-                <th className="p-4 text-right">Wert in EUR</th>
-                <th className="p-4 text-right">Gebühr EUR</th>
-                <th className="p-4 text-center">Aktionen</th>
+                {LEDGER_COLUMNS.map((col) => {
+                  const isSorted = sortColumn === col.key;
+                  return (
+                    <th
+                      key={col.key}
+                      scope="col"
+                      aria-sort={isSorted ? sortDirection : undefined}
+                      className={col.align === 'right' ? 'text-right' : ''}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSort(col.key)}
+                        aria-description="Sortierbar"
+                        className={`kt-sort-btn ${col.align === 'right' ? 'kt-sort-btn--right' : ''}`}
+                      >
+                        <span>{col.label}</span>
+                        <SortIndicatorIcon />
+                      </button>
+                    </th>
+                  );
+                })}
+                <th scope="col" className="p-4 text-center">
+                  Aktionen
+                </th>
               </tr>
             </thead>
             <tbody className="lt-table-divider lt-text">
@@ -482,6 +599,45 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
 
         {/* Mobile Card-List View */}
         <div className="block md:hidden lt-table-divider">
+          <div className="p-3 border-b lt-border flex items-center gap-2">
+            <ArrowUpDown size={14} className="lt-muted shrink-0" />
+            <select
+              aria-label="Ledger sortieren nach"
+              value={sortColumn}
+              onChange={(e) => {
+                const col = e.target.value as LedgerSortColumn;
+                setSortColumn(col);
+                setCurrentPage(1);
+                const colLabel = LEDGER_COLUMNS.find((c) => c.key === col)?.label ?? col;
+                setSortStatusText(
+                  `Sortiert nach ${colLabel}, ${sortDirection === 'ascending' ? 'aufsteigend' : 'absteigend'}, ${sortedTxs.length} Einträge`
+                );
+              }}
+              className="lt-input flex-1 rounded-lg px-2.5 py-1.5 text-xs"
+            >
+              {LEDGER_COLUMNS.map((col) => (
+                <option key={col.key} value={col.key} className="lt-select-option">
+                  Sortierung: {col.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                const nextDir: LedgerSortDirection = sortDirection === 'ascending' ? 'descending' : 'ascending';
+                setSortDirection(nextDir);
+                setCurrentPage(1);
+                const colLabel = LEDGER_COLUMNS.find((c) => c.key === sortColumn)?.label ?? sortColumn;
+                setSortStatusText(
+                  `Sortiert nach ${colLabel}, ${nextDir === 'ascending' ? 'aufsteigend' : 'absteigend'}, ${sortedTxs.length} Einträge`
+                );
+              }}
+              className="lt-btn-secondary rounded-lg px-2.5 py-1.5 text-xs font-medium shrink-0 cursor-pointer"
+              aria-label={sortDirection === 'ascending' ? 'Aufsteigend sortiert, umkehren' : 'Absteigend sortiert, umkehren'}
+            >
+              {sortDirection === 'ascending' ? 'Aufsteigend ↑' : 'Absteigend ↓'}
+            </button>
+          </div>
           {paginatedTxs.length === 0 ? (
             <div className="p-10 text-center lt-muted font-display">
               Keine Transaktionen gefunden. Importieren Sie Transaktionen oder passen Sie die Filter an.
@@ -690,7 +846,7 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
         {totalPages > 1 && (
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t lt-border p-4">
             <span className="text-xs lt-muted text-center sm:text-left">
-              Zeige {startIndex + 1} bis {Math.min(startIndex + itemsPerPage, filteredTxs.length)} von {filteredTxs.length} Einträgen
+              Zeige {startIndex + 1} bis {Math.min(startIndex + itemsPerPage, sortedTxs.length)} von {sortedTxs.length} Einträgen
             </span>
             <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
               <button

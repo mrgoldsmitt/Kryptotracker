@@ -21,6 +21,7 @@ import {
 
 export interface FilterDrawerProps {
   isOpen: boolean;
+  onOpen?: () => void;
   onClose: () => void;
   filters: PortfolioFilters;
   onChangeFilters: (next: PortfolioFilters) => void;
@@ -51,6 +52,7 @@ const SORT_OPTIONS: { value: PortfolioSortOption; label: string }[] = [
 
 export const FilterDrawer: React.FC<FilterDrawerProps> = ({
   isOpen,
+  onOpen,
   onClose,
   filters,
   onChangeFilters,
@@ -65,17 +67,164 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
   logErrorCount,
 }) => {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const phaseRef = useRef<'closed' | 'opening' | 'open' | 'closing'>('closed');
+  const pendingActionRef = useRef<(() => void) | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
+  const requestClose = (afterClose?: () => void) => {
+    const dialog = dialogRef.current;
+    const scroller = scrollerRef.current;
+    if (afterClose) {
+      pendingActionRef.current = afterClose;
+    }
+    if (!dialog || !dialog.open || !scroller) {
+      phaseRef.current = 'closed';
+      onCloseRef.current();
+      const act = pendingActionRef.current;
+      pendingActionRef.current = null;
+      act?.();
+      return;
+    }
+    phaseRef.current = 'closing';
+    scroller.scrollTo({ left: 0, behavior: 'auto' });
+  };
+
+  // IntersectionObserver tracks whether the sheet is open or has slid off-screen
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isOpen && dialog.open) {
-      dialog.close();
+    const sheet = sheetRef.current;
+    if (!dialog || !sheet) return;
+
+    const visibleThreshold = 1 / Math.max(window.innerWidth, 1);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        if (entry.intersectionRatio >= 0.99) {
+          if (phaseRef.current === 'opening') {
+            phaseRef.current = 'open';
+            closeBtnRef.current?.focus({ preventScroll: true });
+          } else {
+            phaseRef.current = 'open';
+          }
+        } else if (entry.intersectionRatio < visibleThreshold) {
+          if (phaseRef.current === 'open' || phaseRef.current === 'closing') {
+            phaseRef.current = 'closed';
+            if (dialog.open) dialog.close();
+            onCloseRef.current();
+            const act = pendingActionRef.current;
+            pendingActionRef.current = null;
+            act?.();
+          }
+        }
+      },
+      { root: dialog, threshold: [visibleThreshold, 0.99] }
+    );
+
+    observer.observe(sheet);
+    return () => observer.disconnect();
+  }, []);
+
+  // Fallback for browsers without scroll-driven animation-timeline
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const scroller = scrollerRef.current;
+    const sheet = sheetRef.current;
+    if (!dialog || !scroller || !sheet) return;
+    if (typeof CSS !== 'undefined' && CSS.supports('animation-timeline: scroll()')) return;
+
+    const handleScroll = () => {
+      const width = sheet.offsetWidth;
+      const ratio = width > 0 ? scroller.scrollLeft / width : 0;
+      dialog.style.setProperty('--drawer-backdrop', String(Math.min(1, Math.max(0, ratio))));
+    };
+    scroller.addEventListener('scroll', handleScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // Sync controlled `isOpen` prop with <dialog> + scroll-snap slide
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const scroller = scrollerRef.current;
+    if (!dialog || !scroller) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+
+    if (isOpen) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+      phaseRef.current = 'opening';
+      scroller.scrollTo({ left: 0, behavior: 'instant' as ScrollBehavior });
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          if (dialog.open && phaseRef.current === 'opening') {
+            scroller.scrollTo({ left: scroller.scrollWidth, behavior: 'auto' });
+          }
+        });
+      });
+    } else if (dialog.open && phaseRef.current !== 'closing' && phaseRef.current !== 'closed') {
+      phaseRef.current = 'closing';
+      scroller.scrollTo({ left: 0, behavior: 'auto' });
     }
+
+    return () => {
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
   }, [isOpen]);
+
+  // PWA right-edge swipe-to-open gesture (right-to-left)
+  useEffect(() => {
+    if (isOpen || !onOpen) return;
+
+    let active = false;
+    let startX = 0;
+    let startY = 0;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      const touch = e.touches[0];
+      if (window.innerWidth - touch.clientX <= 32) {
+        active = true;
+        startX = touch.clientX;
+        startY = touch.clientY;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!active || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = startX - touch.clientX;
+      const dy = Math.abs(touch.clientY - startY);
+      if (dx > 18 && dx > dy * 1.3) {
+        active = false;
+        onOpen();
+      }
+    };
+
+    const reset = () => {
+      active = false;
+    };
+
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', reset, { passive: true });
+    window.addEventListener('touchcancel', reset, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', reset);
+      window.removeEventListener('touchcancel', reset);
+    };
+  }, [isOpen, onOpen]);
 
   const update = (patch: Partial<PortfolioFilters>) => {
     onChangeFilters({ ...filters, ...patch });
@@ -98,39 +247,42 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
       className="kt-drawer-dialog no-print"
       aria-labelledby="kt-filter-drawer-title"
       onCancel={(e) => {
-        e.preventDefault();
-        onClose();
+        if (e.cancelable) {
+          e.preventDefault();
+          requestClose();
+        }
       }}
       onClick={(e) => {
         if (sheetRef.current && !sheetRef.current.contains(e.target as Node)) {
-          onClose();
+          requestClose();
         }
       }}
     >
-      <aside ref={sheetRef} className="kt-drawer-sheet lt-modal shadow-2xl">
-        {/* Drawer Header */}
-        <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-3 shrink-0">
-          <div className="min-w-0">
-            <h2 id="kt-filter-drawer-title" className="font-display text-base font-bold lt-heading flex items-center gap-2">
-              <SlidersHorizontal size={16} className="lt-primary-text shrink-0" />
-              <span>Filter &amp; Sortierung</span>
-            </h2>
-            <p className="text-[11px] lt-muted mt-0.5 truncate">
-              {totalCount > 0 ? `${visibleCount} von ${totalCount} Coins sichtbar` : 'Noch keine Coins im Portfolio'}
-            </p>
-          </div>
+      <div ref={scrollerRef} className="kt-drawer-scroller">
+        <aside ref={sheetRef} className="kt-drawer-sheet lt-modal shadow-2xl">
+          {/* Drawer Header */}
+          <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-3 shrink-0">
+            <div className="min-w-0">
+              <h2 id="kt-filter-drawer-title" className="font-display text-base font-bold lt-heading flex items-center gap-2">
+                <SlidersHorizontal size={16} className="lt-primary-text shrink-0" />
+                <span>Filter &amp; Sortierung</span>
+              </h2>
+              <p className="text-[11px] lt-muted mt-0.5 truncate">
+                {totalCount > 0 ? `${visibleCount} von ${totalCount} Coins sichtbar` : 'Noch keine Coins im Portfolio'}
+              </p>
+            </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            autoFocus
-            aria-label="Filter-Seitenleiste schließen"
-            title="Schließen"
-            className="lt-btn-secondary kt-burger-btn rounded-xl p-2 cursor-pointer"
-          >
-            <X size={16} />
-          </button>
-        </div>
+            <button
+              ref={closeBtnRef}
+              type="button"
+              onClick={() => requestClose()}
+              aria-label="Filter-Seitenleiste schließen"
+              title="Schließen"
+              className="lt-btn-secondary kt-burger-btn rounded-xl p-2 cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
 
         {/* Feedbackhub-style accent underline */}
         <div className="px-4 pb-3 shrink-0">
@@ -392,7 +544,7 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => requestClose()}
               className="lt-btn-primary flex-1 py-2 px-3 rounded-xl text-xs cursor-pointer"
             >
               Fertig
@@ -402,10 +554,7 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
           <div className="pt-2 border-t lt-border space-y-1.5">
             <button
               type="button"
-              onClick={() => {
-                onClose();
-                onOpenLogs();
-              }}
+              onClick={() => requestClose(onOpenLogs)}
               aria-haspopup="dialog"
               aria-controls="diagnostic-log-dialog"
               className="kt-version-link"
@@ -426,10 +575,7 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                onClose();
-                onOpenChangelog();
-              }}
+              onClick={() => requestClose(onOpenChangelog)}
               aria-haspopup="dialog"
               aria-controls="changelog-dialog"
               className="kt-version-link"
@@ -444,6 +590,7 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
           </div>
         </div>
       </aside>
+      </div>
     </dialog>
   );
 };

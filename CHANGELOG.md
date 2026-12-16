@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.3.4 (2026-12-16)
+- **Rechte Seitenleiste (Drawer) & PWA-Wischgeste:**
+  - Seitenleiste nutzt nun natives Scroll-Snap + scroll-gesteuerten Backdrop (`IntersectionObserver` + `animation-timeline: scroll()`), sodass sie exakt vom rechten Bildschirmrand nach links reinwischt (ohne Aufpoppen/Springen) und in der PWA per Wischgeste vom rechten Rand geöffnet bzw. per Fingerzug geschlossen werden kann.
+- **Ledger-Spaltensortierung:**
+  - Alle Datenspalten im Ledger (Datum & Uhrzeit, Börse/Wallet, Typ, Asset, Menge, Wert in EUR, Gebühr EUR) lassen sich per Klick auf die Spaltenköpfe auf- und absteigend sortieren; in der mobilen Ansicht steht eine kompakte Sortierleiste bereit.
+
 ## v2.3.3 (2026-12-15)
 - **Smartphone-Ansicht & Dashboard-Feinschliff:**
   - Kopfbereich & Hauptinhalt strikt auf `100vw` ohne horizontales Überlaufen angepasst (Desktop-only Buttons im Header auf Mobilgeräten ausgeblendet).
