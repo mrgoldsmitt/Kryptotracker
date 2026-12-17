@@ -550,6 +550,266 @@ function lookupHistoryPriceAt(
   return { eur: pts[lo].priceEur, usd: pts[lo].priceUsd };
 }
 
+const WEEK_SECONDS = 7 * 86400;
+const MONDAY_EPOCH_OFFSET_SEC = 4 * 86400; // 1970-01-05 00:00:00 UTC was a Monday
+
+function downsampleTimestampsByTime(timestamps: number[], maxPoints: number): number[] {
+  if (timestamps.length <= maxPoints || maxPoints < 2) {
+    return timestamps;
+  }
+  const minTs = timestamps[0];
+  const maxTs = timestamps[timestamps.length - 1];
+  const span = maxTs - minTs;
+  if (span <= 0) {
+    return timestamps.slice(-maxPoints);
+  }
+  const bucketSec = span / (maxPoints - 1);
+  const sampled: number[] = [timestamps[0]];
+  let lastBucket = 0;
+
+  for (let i = 1; i < timestamps.length - 1; i++) {
+    const ts = timestamps[i];
+    const bucket = Math.floor((ts - minTs) / bucketSec);
+    if (bucket !== lastBucket) {
+      sampled.push(ts);
+      lastBucket = bucket;
+    } else if (lastBucket > 0) {
+      sampled[sampled.length - 1] = ts;
+    }
+  }
+
+  const last = timestamps[timestamps.length - 1];
+  if (sampled[sampled.length - 1] !== last) {
+    sampled.push(last);
+  }
+  return sampled;
+}
+
+function buildWeeklyTimeline(startSec: number, endSec: number): number[] {
+  const weekStart =
+    Math.floor((startSec - MONDAY_EPOCH_OFFSET_SEC) / WEEK_SECONDS) * WEEK_SECONDS + MONDAY_EPOCH_OFFSET_SEC;
+  const firstMonday = weekStart < startSec ? weekStart + WEEK_SECONDS : weekStart;
+
+  const timeline: number[] = [];
+  if (firstMonday - startSec >= 86400) {
+    timeline.push(startSec);
+  }
+  for (let ts = firstMonday; ts < endSec - 3600; ts += WEEK_SECONDS) {
+    timeline.push(ts);
+  }
+  if (timeline.length === 0 || endSec - timeline[timeline.length - 1] > 60) {
+    timeline.push(endSec);
+  } else {
+    timeline[timeline.length - 1] = endSec;
+  }
+  return timeline;
+}
+
+export function getIsoWeekInfo(tsSec: number): { week: number; year: number } {
+  const d = new Date(tsSec * 1000);
+  const utc = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((utc.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return { week, year: utc.getUTCFullYear() };
+}
+
+export function formatPortfolioAxisTick(
+  tsSec: number,
+  range: PortfolioHistoryRange,
+  spanSec = 0
+): string {
+  const d = new Date(tsSec * 1000);
+  if (range === '24h') {
+    return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  }
+  if (range === 'all' && spanSec >= 21 * 86400) {
+    const { week, year } = getIsoWeekInfo(tsSec);
+    return `KW ${String(week).padStart(2, '0')}/${String(year).slice(-2)}`;
+  }
+  if (range === '1y' || range === 'all') {
+    return d.toLocaleDateString('de-DE', { month: '2-digit', year: '2-digit' });
+  }
+  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+}
+
+export function formatPortfolioPointTimestamp(
+  tsSec: number,
+  range: PortfolioHistoryRange,
+  spanSec = 0
+): string {
+  const d = new Date(tsSec * 1000);
+  if (range === 'all' && spanSec >= 21 * 86400) {
+    const { week, year } = getIsoWeekInfo(tsSec);
+    const dateStr = d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    return `KW ${String(week).padStart(2, '0')}/${year} · ${dateStr}`;
+  }
+  return d.toLocaleString('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export interface ChartGeometryPoint<T extends { timestamp: number; valueEur: number }> {
+  x: number;
+  y: number;
+  pt: T;
+}
+
+export interface ChartGeometry<T extends { timestamp: number; valueEur: number }> {
+  width: number;
+  height: number;
+  padLeft: number;
+  padRight: number;
+  padTop: number;
+  padBottom: number;
+  coords: ChartGeometryPoint<T>[];
+  linePath: string;
+  areaPath: string;
+  min: number;
+  max: number;
+  minTs: number;
+  maxTs: number;
+  timeSpan: number;
+  yTicks: { y: number; value: number }[];
+  xTicks: { x: number; ts: number }[];
+}
+
+export function buildPortfolioChartGeometry<T extends { timestamp: number; valueEur: number }>(
+  points: T[],
+  width = 820,
+  height = 220,
+  padLeft = 64,
+  padRight = 14,
+  padTop = 14,
+  padBottom = 26
+): ChartGeometry<T> | null {
+  if (points.length < 2) return null;
+  const vals = points.map((p) => p.valueEur);
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  const span = max - min || Math.max(min * 0.02, 1);
+  const plotW = Math.max(1, width - padLeft - padRight);
+  const plotH = Math.max(1, height - padTop - padBottom);
+
+  const minTs = points[0].timestamp;
+  const maxTs = points[points.length - 1].timestamp;
+  const timeSpan = maxTs - minTs || 1;
+
+  const coords = points.map((pt) => ({
+    x: padLeft + ((pt.timestamp - minTs) / timeSpan) * plotW,
+    y: padTop + plotH - ((pt.valueEur - min) / span) * plotH,
+    pt,
+  }));
+
+  const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
+  const baselineY = (padTop + plotH).toFixed(1);
+  const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${baselineY} L ${coords[0].x.toFixed(1)} ${baselineY} Z`;
+
+  const yTicks = [0, 0.5, 1].map((ratio) => ({
+    y: padTop + plotH - ratio * plotH,
+    value: min + ratio * span,
+  }));
+
+  const xTickCount = Math.min(width < 440 ? 4 : 5, coords.length);
+  const xTicks = Array.from({ length: xTickCount }, (_, i) => {
+    const ratio = xTickCount === 1 ? 0 : i / (xTickCount - 1);
+    return {
+      x: padLeft + ratio * plotW,
+      ts: Math.round(minTs + ratio * timeSpan),
+    };
+  });
+
+  return {
+    width,
+    height,
+    padLeft,
+    padRight,
+    padTop,
+    padBottom,
+    coords,
+    linePath,
+    areaPath,
+    min,
+    max,
+    minTs,
+    maxTs,
+    timeSpan,
+    yTicks,
+    xTicks,
+  };
+}
+
+export function getSvgXFromPointerEvent(
+  svg: SVGSVGElement,
+  clientX: number,
+  clientY: number,
+  viewBoxWidth: number,
+  viewBoxHeight: number
+): number {
+  const ctm = typeof svg.getScreenCTM === 'function' ? svg.getScreenCTM() : null;
+  if (ctm) {
+    try {
+      const inv = ctm.inverse();
+      return clientX * inv.a + clientY * inv.c + inv.e;
+    } catch {
+      // Fallback below if matrix cannot be inverted
+    }
+  }
+  const rect = svg.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return 0;
+  const scale = Math.min(rect.width / viewBoxWidth, rect.height / viewBoxHeight);
+  const renderedWidth = viewBoxWidth * scale;
+  const offsetX = (rect.width - renderedWidth) / 2;
+  return (clientX - rect.left - offsetX) / scale;
+}
+
+export function getHistoryBackfillConfig(range: PortfolioHistoryRange, nowSec?: number): {
+  daysForRange: number;
+  resolutionKey: string;
+  minRequiredTs: number;
+} {
+  const now = nowSec ?? Math.floor(Date.now() / 1000);
+  const daysForRange = range === '24h' || range === '7d' ? 7 : range === 'all' ? 2000 : 365;
+  const resolutionKey =
+    range === '24h' || range === '7d' ? 'hourly' : range === 'all' ? 'daily2000' : 'daily365';
+  const minOffsetMap: Record<PortfolioHistoryRange, number> = {
+    '24h': 18 * 3600,
+    '7d': 5 * 86400,
+    '30d': 24 * 86400,
+    '90d': 75 * 86400,
+    '1y': 300 * 86400,
+    all: 400 * 86400,
+  };
+  return {
+    daysForRange,
+    resolutionKey,
+    minRequiredTs: now - minOffsetMap[range],
+  };
+}
+
+export function findNearestChartPointIndex(coords: { x: number }[], svgX: number): number {
+  if (coords.length === 0) return 0;
+  let lo = 0;
+  let hi = coords.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (coords[mid].x < svgX) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  if (lo > 0 && Math.abs(coords[lo - 1].x - svgX) <= Math.abs(coords[lo].x - svgX)) {
+    return lo - 1;
+  }
+  return lo;
+}
+
 /**
  * Berechnet den historischen Verlauf des Gesamtwerts des eigenen Portfolios
  * (Bestand zum Zeitpunkt t * Kurs zum Zeitpunkt t) über einen Zeitraum.
@@ -576,46 +836,6 @@ export function buildPortfolioHistorySeries(
     }
   }
 
-  const startSec =
-    range === 'all'
-      ? Number.isFinite(earliestHistTs)
-        ? earliestHistTs
-        : now - 365 * 86400
-      : now - RANGE_SECONDS_MAP[range];
-
-  // Eindeutige Zeitstempel aus den verfügbaren Preispunkten sammeln
-  const tsSet = new Set<number>();
-  for (const pts of Object.values(sortedHistories)) {
-    for (const pt of pts) {
-      if (pt.timestamp >= startSec && pt.timestamp <= now) {
-        tsSet.add(pt.timestamp);
-      }
-    }
-  }
-
-  let timeline = Array.from(tsSet).sort((a, b) => a - b);
-  if (timeline.length === 0) {
-    return [];
-  }
-
-  const MAX_POINTS = 160;
-  if (timeline.length > MAX_POINTS) {
-    const step = (timeline.length - 1) / (MAX_POINTS - 1);
-    const sampled: number[] = [];
-    for (let i = 0; i < MAX_POINTS - 1; i++) {
-      sampled.push(timeline[Math.round(i * step)]);
-    }
-    sampled.push(timeline[timeline.length - 1]);
-    timeline = Array.from(new Set(sampled));
-  }
-
-  // Aktuellen Live-Zeitpunkt als Endpunkt sicherstellen
-  if (now - timeline[timeline.length - 1] > 60) {
-    timeline.push(now);
-  } else {
-    timeline[timeline.length - 1] = now;
-  }
-
   // Transaktionen chronologisch aufbereiten
   const sortedTxs = [...transactions]
     .map((tx) => ({
@@ -630,6 +850,46 @@ export function buildPortfolioHistorySeries(
       const isBIn = ['BUY', 'TRANSFER_IN', 'STAKING', 'AIRDROP'].includes(b.tx.type) ? 0 : 1;
       return isAIn - isBIn;
     });
+
+  const firstTxTs = sortedTxs.length > 0 ? Math.min(now, sortedTxs[0].tsSec) : null;
+  const startSec =
+    range === 'all'
+      ? Number.isFinite(earliestHistTs)
+        ? firstTxTs !== null
+          ? Math.max(earliestHistTs, firstTxTs - WEEK_SECONDS)
+          : earliestHistTs
+        : now - 365 * 86400
+      : now - RANGE_SECONDS_MAP[range];
+
+  // Eindeutige Zeitstempel aus den verfügbaren Preispunkten sammeln
+  const tsSet = new Set<number>();
+  for (const pts of Object.values(sortedHistories)) {
+    for (const pt of pts) {
+      if (pt.timestamp >= startSec && pt.timestamp <= now) {
+        tsSet.add(pt.timestamp);
+      }
+    }
+  }
+
+  const rawTimeline = Array.from(tsSet).sort((a, b) => a - b);
+  if (rawTimeline.length === 0) {
+    return [];
+  }
+
+  const MAX_POINTS = 160;
+  let timeline: number[];
+  const effectiveStart = Math.max(startSec, rawTimeline[0]);
+  if (range === 'all' && now - effectiveStart >= 21 * 86400) {
+    // Große Gesamtansicht als echte Wochenskala aufbauen
+    timeline = buildWeeklyTimeline(effectiveStart, now);
+  } else {
+    timeline = downsampleTimestampsByTime(rawTimeline, MAX_POINTS);
+    if (now - timeline[timeline.length - 1] > 60) {
+      timeline.push(now);
+    } else {
+      timeline[timeline.length - 1] = now;
+    }
+  }
 
   const runningHoldings: Record<string, number> = {};
   let txIdx = 0;

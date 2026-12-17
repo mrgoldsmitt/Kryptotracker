@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.4';
+export const APP_VERSION = '2.3.5';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,16 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.3.5',
+    date: '2026-12-17',
+    title: 'Wochenskala im Live-Portfolio-Verlauf & exaktes Chart-Hover',
+    highlights: [
+      'Zeitproportionale X-Achse in allen Verlaufscharts plus echte Wochenskala (KW XX/JJ) in der Gesamtansicht (ALLE), damit frühe Zeiträume (z. B. 2024) nicht mehr durch dichte aktuelle Live-Kurse zusammengedrückt werden.',
+      'Zeit-basiertes Downsampling im Backend verhindert, dass 60-Sekunden-Live-Daten ältere Kurshistorien verdrängen; Auto-Backfill ergänzt fehlende Historien jetzt auch direkt im Dashboard-Widget.',
+      'Hover-Punkt und angezeigter Kurs liegen dank exakter SVG-Koordinatenumrechnung (getScreenCTM) und responsiver 1:1-ViewBox-Größe auf Desktop und Mobilgeräten exakt unter dem Mauszeiger.',
+    ],
+  },
   {
     version: '2.3.4',
     date: '2026-12-16',

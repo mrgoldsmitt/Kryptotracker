@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.3.5 (2026-12-17)
+- **Live-Portfolio-Verlauf (Wochenskala & Zeitachse):**
+  - `buildPortfolioHistorySeries` und `buildPortfolioChartGeometry` (`src/utils/portfolioUtils.ts`) bauen die `ALLE`-Gesamtansicht nun auf eine echte Wochenskala (`KW XX/JJ`) um und positionieren alle Datenpunkte streng zeitproportional statt nach Array-Index.
+  - Zeit-basiertes Downsampling in `backend/storage.py` (`get_price_history`) und `portfolioUtils.ts` verhindert, dass dichte 60-Sekunden-Live-Polls ältere Zeiträume (z. B. 2024) zusammendrücken.
+  - `PortfolioHistoryCard` lädt fehlende historische Kurse (z. B. für `1J` / `ALLE`) nun ebenfalls automatisch per Backfill nach.
+- **Exaktes Chart-Hover (`PortfolioHistoryCard.tsx`, `LiveMarketTracker.tsx`):**
+  - Responsive 1:1-SVG-Größenmessung per `ResizeObserver` sowie exakte Pointer-zu-SVG-Umrechnung (`getScreenCTM().inverse()` mit `meet`-Fallback) beheben den seitlichen Versatz zwischen Mauszeiger, markiertem Punkt und angezeigtem Kurs.
+
 ## v2.3.4 (2026-12-16)
 - **Rechte Seitenleiste (Drawer) & PWA-Wischgeste:**
   - Seitenleiste nutzt nun natives Scroll-Snap + scroll-gesteuerten Backdrop (`IntersectionObserver` + `animation-timeline: scroll()`), sodass sie exakt vom rechten Bildschirmrand nach links reinwischt (ohne Aufpoppen/Springen) und in der PWA per Wischgeste vom rechten Rand geöffnet bzw. per Fingerzug geschlossen werden kann.

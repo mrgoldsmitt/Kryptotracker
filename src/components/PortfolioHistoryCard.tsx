@@ -1,11 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, SlidersHorizontal, TrendingDown, TrendingUp } from 'lucide-react';
 import { BackendAPI, isBackendAvailable, type PriceHistoryPoint } from '../utils/api';
 import type { Transaction } from '../utils/db';
 import { fetchHistoricalPricesFallback, type CoinPrices } from '../utils/priceService';
 import {
+  buildPortfolioChartGeometry,
   buildPortfolioHistorySeries,
   countActiveCustomFilters,
+  findNearestChartPointIndex,
+  formatPortfolioAxisTick,
+  formatPortfolioPointTimestamp,
+  getHistoryBackfillConfig,
+  getSvgXFromPointerEvent,
   type PortfolioFilters,
   type PortfolioHistoryRange,
 } from '../utils/portfolioUtils';
@@ -28,17 +34,6 @@ const RANGE_OPTIONS: { id: PortfolioHistoryRange; label: string }[] = [
   { id: 'all', label: 'ALLE' },
 ];
 
-const formatAxisTick = (tsSec: number, range: PortfolioHistoryRange): string => {
-  const d = new Date(tsSec * 1000);
-  if (range === '24h') {
-    return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-  }
-  if (range === '1y' || range === 'all') {
-    return d.toLocaleDateString('de-DE', { month: '2-digit', year: '2-digit' });
-  }
-  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
-};
-
 const normalizeExchangeLabel = (ex: string): string => {
   const clean = (ex || 'Unbekannt').trim();
   return clean.startsWith('Ledger Live') ? 'Ledger Live' : clean;
@@ -56,6 +51,9 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
   const [histories, setHistories] = useState<Record<string, PriceHistoryPoint[]>>({});
   const [loading, setLoading] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [svgSize, setSvgSize] = useState<{ width: number; height: number }>({ width: 820, height: 220 });
+  const chartContainerRef = useRef<HTMLDivElement | null>(null);
+  const autoBackfilledRef = useRef<Set<string>>(new Set());
 
   const symbols = useMemo(() => Array.from(visibleAssets).sort(), [visibleAssets]);
   const symbolsKey = symbols.join(',');
@@ -71,8 +69,27 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
       try {
         if (await isBackendAvailable()) {
           const res = await BackendAPI.getPriceHistoryBatch(symbols, range);
+          const loaded = res.histories || {};
           if (!cancelled) {
-            setHistories(res.histories || {});
+            setHistories(loaded);
+          }
+          const { daysForRange, resolutionKey, minRequiredTs } = getHistoryBackfillConfig(range);
+          const missingSymbols = symbols.filter((sym) => {
+            const pts = loaded[sym] || [];
+            const cacheKey = `${sym}:${resolutionKey}`;
+            if (autoBackfilledRef.current.has(cacheKey)) return false;
+            if (pts.length < 5) return true;
+            return pts[0].timestamp > minRequiredTs;
+          });
+          if (missingSymbols.length > 0 && !cancelled) {
+            missingSymbols.forEach((s) => autoBackfilledRef.current.add(`${s}:${resolutionKey}`));
+            const bfRes = await BackendAPI.backfillPriceHistoryBatch(missingSymbols, daysForRange, range);
+            if (!cancelled) {
+              setHistories((prev) => ({
+                ...prev,
+                ...(bfRes.histories || {}),
+              }));
+            }
           }
         } else {
           const fallback = await fetchHistoricalPricesFallback(symbols.slice(0, 12), range);
@@ -107,50 +124,38 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
     [filteredTransactions, histories, prices, range]
   );
 
+  const hasChart = series.length >= 2;
+  useEffect(() => {
+    const el = chartContainerRef.current;
+    if (!hasChart || !el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      const nextW = Math.max(280, Math.round(rect.width));
+      const nextH = Math.max(150, Math.round(rect.height));
+      if (rect.width > 0 && rect.height > 0) {
+        setSvgSize((prev) =>
+          Math.abs(prev.width - nextW) > 2 || Math.abs(prev.height - nextH) > 2
+            ? { width: nextW, height: nextH }
+            : prev
+        );
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasChart]);
+
   const geometry = useMemo(() => {
-    if (series.length < 2) return null;
-    const width = 820;
-    const height = 220;
-    const padLeft = 62;
-    const padRight = 14;
-    const padTop = 14;
-    const padBottom = 26;
-
-    const vals = series.map((p) => p.valueEur);
-    const min = Math.min(...vals);
-    const max = Math.max(...vals);
-    const span = max - min || Math.max(min * 0.02, 1);
-    const plotW = width - padLeft - padRight;
-    const plotH = height - padTop - padBottom;
-
-    const coords = series.map((pt, idx) => ({
-      x: padLeft + (idx / (series.length - 1)) * plotW,
-      y: padTop + plotH - ((pt.valueEur - min) / span) * plotH,
-      pt,
-    }));
-
-    const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
-    const baselineY = (padTop + plotH).toFixed(1);
-    const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${baselineY} L ${coords[0].x.toFixed(1)} ${baselineY} Z`;
-
-    const yTicks = [0, 0.5, 1].map((ratio) => ({
-      y: padTop + plotH - ratio * plotH,
-      value: min + ratio * span,
-    }));
-
-    const xTickCount = Math.min(5, coords.length);
-    const xTicks = Array.from({ length: xTickCount }, (_, i) => {
-      const idx = xTickCount === 1 ? 0 : Math.round((i / (xTickCount - 1)) * (coords.length - 1));
-      return { x: coords[idx].x, ts: coords[idx].pt.timestamp };
-    });
-
+    const padLeft = svgSize.width < 440 ? 54 : 64;
+    const base = buildPortfolioChartGeometry(series, svgSize.width, svgSize.height, padLeft, 14, 14, 26);
+    if (!base) return null;
     const first = series[0].valueEur;
     const last = series[series.length - 1].valueEur;
     const diffEur = last - first;
     const diffPct = first > 0 ? (diffEur / first) * 100 : 0;
-
-    return { width, height, padLeft, padRight, padTop, padBottom, coords, linePath, areaPath, yTicks, xTicks, diffEur, diffPct, last };
-  }, [series]);
+    return { ...base, diffEur, diffPct, last };
+  }, [series, svgSize.width, svgSize.height]);
 
   const activePoint =
     geometry && hoverIdx !== null && geometry.coords[hoverIdx]
@@ -186,13 +191,13 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
               </span>
             )}
           </div>
-          {activePoint && (
+          {activePoint && geometry && (
             <div className="text-xs lt-muted mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="font-mono font-bold lt-heading text-sm">
                 €{activePoint.pt.valueEur.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
               <span>
-                · {new Date(activePoint.pt.timestamp * 1000).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                · {formatPortfolioPointTimestamp(activePoint.pt.timestamp, range, geometry.timeSpan)}
               </span>
               {filters.hideSmallBalances && (
                 <span className="text-[11px]">· Filter: ≥ {filters.minValueEur} €</span>
@@ -207,7 +212,10 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setRange(opt.id)}
+                onClick={() => {
+                  setHoverIdx(null);
+                  setRange(opt.id);
+                }}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                   range === opt.id ? 'lt-btn-primary' : 'lt-muted hover:opacity-85'
                 }`}
@@ -249,24 +257,21 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
           Noch keine ausreichende Kurshistorie für die aktuell gefilterten Coins vorhanden.
         </div>
       ) : (
-        <div className="w-full overflow-hidden">
+        <div ref={chartContainerRef} className="w-full h-48 sm:h-56 overflow-hidden">
           <svg
             viewBox={`0 0 ${geometry.width} ${geometry.height}`}
-            className="w-full h-48 sm:h-56 select-none"
-            onMouseLeave={() => setHoverIdx(null)}
-            onMouseMove={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const relX = ((e.clientX - rect.left) / rect.width) * geometry.width;
-              let best = 0;
-              let bestDist = Infinity;
-              for (let i = 0; i < geometry.coords.length; i++) {
-                const d = Math.abs(geometry.coords[i].x - relX);
-                if (d < bestDist) {
-                  bestDist = d;
-                  best = i;
-                }
-              }
-              setHoverIdx(best);
+            className="w-full h-full select-none"
+            style={{ touchAction: 'pan-y' }}
+            onPointerLeave={() => setHoverIdx(null)}
+            onPointerMove={(e) => {
+              const svgX = getSvgXFromPointerEvent(
+                e.currentTarget,
+                e.clientX,
+                e.clientY,
+                geometry.width,
+                geometry.height
+              );
+              setHoverIdx(findNearestChartPointIndex(geometry.coords, svgX));
             }}
           >
             <defs>
@@ -333,13 +338,13 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
                 key={idx}
                 x={t.x}
                 y={geometry.height - 6}
-                textAnchor="middle"
+                textAnchor={idx === 0 ? 'start' : idx === geometry.xTicks.length - 1 ? 'end' : 'middle'}
                 fontSize="10"
                 fill="currentColor"
                 opacity="0.55"
                 fontFamily="monospace"
               >
-                {formatAxisTick(t.ts, range)}
+                {formatPortfolioAxisTick(t.ts, range, geometry.timeSpan)}
               </text>
             ))}
           </svg>

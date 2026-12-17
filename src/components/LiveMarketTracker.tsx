@@ -27,9 +27,15 @@ import type { FifoMode } from '../utils/fifoEngine';
 import { fetchHistoricalPricesFallback, type CoinPrices } from '../utils/priceService';
 import {
   applyPortfolioFilters,
+  buildPortfolioChartGeometry,
   buildPortfolioHistorySeries,
   buildPortfolioSnapshot,
   countActiveCustomFilters,
+  findNearestChartPointIndex,
+  formatPortfolioAxisTick,
+  formatPortfolioPointTimestamp,
+  getHistoryBackfillConfig,
+  getSvgXFromPointerEvent,
   type PortfolioCoinRow,
   type PortfolioFilters,
   type PortfolioHistoryRange,
@@ -60,66 +66,6 @@ const RANGE_OPTIONS: { id: PortfolioHistoryRange; label: string }[] = [
   { id: '1y', label: '1J' },
   { id: 'all', label: 'ALLE' },
 ];
-
-const formatAxisTick = (tsSec: number, range: PortfolioHistoryRange): string => {
-  const d = new Date(tsSec * 1000);
-  if (range === '24h') {
-    return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-  }
-  if (range === '1y' || range === 'all') {
-    return d.toLocaleDateString('de-DE', { month: '2-digit', year: '2-digit' });
-  }
-  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
-};
-
-interface ChartPointInput {
-  timestamp: number;
-  valueEur: number;
-  valueUsd: number;
-}
-
-function buildChartGeometry(
-  points: ChartPointInput[],
-  width = 820,
-  height = 250,
-  padLeft = 64,
-  padRight = 16,
-  padTop = 16,
-  padBottom = 26
-) {
-  if (points.length < 2) return null;
-  const vals = points.map((p) => p.valueEur);
-  const min = Math.min(...vals);
-  const max = Math.max(...vals);
-  const span = max - min || Math.max(min * 0.02, 1);
-  const plotW = width - padLeft - padRight;
-  const plotH = height - padTop - padBottom;
-
-  const coords = points.map((pt, idx) => {
-    const x = padLeft + (idx / (points.length - 1)) * plotW;
-    const y = padTop + plotH - ((pt.valueEur - min) / span) * plotH;
-    return { x, y, pt };
-  });
-
-  const linePath = coords
-    .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
-    .join(' ');
-  const baselineY = (padTop + plotH).toFixed(1);
-  const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${baselineY} L ${coords[0].x.toFixed(1)} ${baselineY} Z`;
-
-  const yTicks = [0, 0.5, 1].map((ratio) => ({
-    y: padTop + plotH - ratio * plotH,
-    value: min + ratio * span,
-  }));
-
-  const xTickCount = Math.min(5, coords.length);
-  const xTicks = Array.from({ length: xTickCount }, (_, i) => {
-    const idx = xTickCount === 1 ? 0 : Math.round((i / (xTickCount - 1)) * (coords.length - 1));
-    return { x: coords[idx].x, ts: coords[idx].pt.timestamp };
-  });
-
-  return { width, height, padLeft, padRight, padTop, padBottom, coords, linePath, areaPath, min, max, yTicks, xTicks };
-}
 
 function buildSparklinePath(values: number[], width = 92, height = 28): { path: string; isPositive: boolean } | null {
   if (values.length < 2) return null;
@@ -189,9 +135,13 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
   const [sortAnnouncement, setSortAnnouncement] = useState('');
   const [expandedSymbol, setExpandedSymbol] = useState<string | null>(null);
   const [coinHoverIdx, setCoinHoverIdx] = useState<number | null>(null);
+  const [portfolioSvgSize, setPortfolioSvgSize] = useState<{ width: number; height: number }>({ width: 820, height: 256 });
+  const [coinSvgSize, setCoinSvgSize] = useState<{ width: number; height: number }>({ width: 760, height: 176 });
 
   const wsRef = useRef<WebSocket | null>(null);
   const autoBackfilledRef = useRef<Set<string>>(new Set());
+  const portfolioChartRef = useRef<HTMLDivElement | null>(null);
+  const coinChartRef = useRef<HTMLDivElement | null>(null);
 
   const activeSymbols = useMemo(() => Object.keys(holdings).sort(), [holdings]);
   const activeSymbolsKey = activeSymbols.join(',');
@@ -326,18 +276,7 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
       setHoverIdx(null);
       try {
         const online = await isBackendAvailable();
-        const daysForRange = range === '24h' || range === '7d' ? 7 : range === 'all' ? 2000 : 365;
-        const resolutionKey =
-          range === '24h' || range === '7d' ? 'hourly' : range === 'all' ? 'daily2000' : 'daily365';
-        const nowSec = Math.floor(Date.now() / 1000);
-        const minRequiredTs: Record<PortfolioHistoryRange, number> = {
-          '24h': nowSec - 18 * 3600,
-          '7d': nowSec - 5 * 86400,
-          '30d': nowSec - 24 * 86400,
-          '90d': nowSec - 75 * 86400,
-          '1y': nowSec - 300 * 86400,
-          all: nowSec - 400 * 86400,
-        };
+        const { daysForRange, resolutionKey, minRequiredTs } = getHistoryBackfillConfig(range);
 
         if (!online) {
           const fallbackHist = await fetchHistoricalPricesFallback(symbols, range);
@@ -363,7 +302,7 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
           if (autoBackfilledRef.current.has(cacheKey)) return false;
           if (pts.length < 5) return true;
           const earliest = pts[0].timestamp;
-          return earliest > minRequiredTs[range];
+          return earliest > minRequiredTs;
         });
 
         if (missingSymbols.length > 0) {
@@ -475,7 +414,41 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
     return { min, max, baseline, last, changeEur, changePct, count: portfolioSeries.length };
   }, [portfolioSeries]);
 
-  const svgGeometry = useMemo(() => buildChartGeometry(portfolioSeries, 820, 250, 72, 16, 16, 26), [portfolioSeries]);
+  const hasPortfolioChart = portfolioSeries.length >= 2 && !historyLoading && !isBackfilling;
+  useEffect(() => {
+    const el = portfolioChartRef.current;
+    if (!hasPortfolioChart || !el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      const nextW = Math.max(280, Math.round(rect.width));
+      const nextH = Math.max(180, Math.round(rect.height));
+      if (rect.width > 0 && rect.height > 0) {
+        setPortfolioSvgSize((prev) =>
+          Math.abs(prev.width - nextW) > 2 || Math.abs(prev.height - nextH) > 2
+            ? { width: nextW, height: nextH }
+            : prev
+        );
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasPortfolioChart]);
+
+  const svgGeometry = useMemo(
+    () =>
+      buildPortfolioChartGeometry(
+        portfolioSeries,
+        portfolioSvgSize.width,
+        portfolioSvgSize.height,
+        portfolioSvgSize.width < 440 ? 58 : 72,
+        16,
+        16,
+        26
+      ),
+    [portfolioSeries, portfolioSvgSize.width, portfolioSvgSize.height]
+  );
 
   const activeHoverPoint =
     hoverIdx !== null && svgGeometry && svgGeometry.coords[hoverIdx] ? svgGeometry.coords[hoverIdx] : null;
@@ -494,9 +467,40 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
     }));
   }, [expandedSymbol, priceHistories]);
 
+  const hasCoinChart = expandedCoinSeries.length >= 2;
+  useEffect(() => {
+    const el = coinChartRef.current;
+    if (!hasCoinChart || !el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      const nextW = Math.max(260, Math.round(rect.width));
+      const nextH = Math.max(140, Math.round(rect.height));
+      if (rect.width > 0 && rect.height > 0) {
+        setCoinSvgSize((prev) =>
+          Math.abs(prev.width - nextW) > 2 || Math.abs(prev.height - nextH) > 2
+            ? { width: nextW, height: nextH }
+            : prev
+        );
+      }
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasCoinChart, expandedSymbol]);
+
   const expandedCoinGeometry = useMemo(
-    () => buildChartGeometry(expandedCoinSeries, 760, 175, 68, 14, 14, 24),
-    [expandedCoinSeries]
+    () =>
+      buildPortfolioChartGeometry(
+        expandedCoinSeries,
+        coinSvgSize.width,
+        coinSvgSize.height,
+        coinSvgSize.width < 440 ? 54 : 68,
+        14,
+        14,
+        24
+      ),
+    [expandedCoinSeries, coinSvgSize.width, coinSvgSize.height]
   );
 
   const expandedCoinStats = useMemo(() => {
@@ -899,7 +903,7 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
                   {activeHoverPoint ? (
                     <div className="lt-card-subtle rounded-lg px-3 py-1.5 text-xs flex flex-wrap justify-between items-center gap-3 w-full">
                       <span className="font-mono lt-muted">
-                        {new Date(activeHoverPoint.pt.timestamp * 1000).toLocaleString('de-DE')}
+                        {formatPortfolioPointTimestamp(activeHoverPoint.pt.timestamp, selectedRange, svgGeometry.timeSpan)}
                       </span>
                       <span className="font-mono font-bold lt-heading">
                         {formatCurrency(activeHoverPoint.pt.valueEur, 'EUR')}{' '}
@@ -916,95 +920,96 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
                   )}
                 </div>
 
-                <svg
-                  viewBox={`0 0 ${svgGeometry.width} ${svgGeometry.height}`}
-                  className="w-full h-64 select-none"
-                  onMouseLeave={() => setHoverIdx(null)}
-                  onMouseMove={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const relX = (e.clientX - rect.left) / rect.width;
-                    const plotRatio =
-                      (relX * svgGeometry.width - svgGeometry.padLeft) /
-                      (svgGeometry.width - svgGeometry.padLeft - svgGeometry.padRight);
-                    const idx = Math.min(
-                      svgGeometry.coords.length - 1,
-                      Math.max(0, Math.round(plotRatio * (svgGeometry.coords.length - 1)))
-                    );
-                    setHoverIdx(idx);
-                  }}
-                >
-                  <defs>
-                    <linearGradient id="ktPortfolioChartFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={chartStrokeColor} stopOpacity="0.28" />
-                      <stop offset="100%" stopColor={chartStrokeColor} stopOpacity="0.02" />
-                    </linearGradient>
-                  </defs>
-                  {svgGeometry.yTicks.map((tick, i) => (
-                    <g key={i}>
-                      <line
-                        x1={svgGeometry.padLeft}
-                        y1={tick.y}
-                        x2={svgGeometry.width - svgGeometry.padRight}
-                        y2={tick.y}
-                        stroke="var(--card-border)"
-                        strokeDasharray="3 3"
-                        strokeWidth="1"
-                      />
+                <div ref={portfolioChartRef} className="w-full h-64 overflow-hidden">
+                  <svg
+                    viewBox={`0 0 ${svgGeometry.width} ${svgGeometry.height}`}
+                    className="w-full h-full select-none"
+                    style={{ touchAction: 'pan-y' }}
+                    onPointerLeave={() => setHoverIdx(null)}
+                    onPointerMove={(e) => {
+                      const svgX = getSvgXFromPointerEvent(
+                        e.currentTarget,
+                        e.clientX,
+                        e.clientY,
+                        svgGeometry.width,
+                        svgGeometry.height
+                      );
+                      setHoverIdx(findNearestChartPointIndex(svgGeometry.coords, svgX));
+                    }}
+                  >
+                    <defs>
+                      <linearGradient id="ktPortfolioChartFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={chartStrokeColor} stopOpacity="0.28" />
+                        <stop offset="100%" stopColor={chartStrokeColor} stopOpacity="0.02" />
+                      </linearGradient>
+                    </defs>
+                    {svgGeometry.yTicks.map((tick, i) => (
+                      <g key={i}>
+                        <line
+                          x1={svgGeometry.padLeft}
+                          y1={tick.y}
+                          x2={svgGeometry.width - svgGeometry.padRight}
+                          y2={tick.y}
+                          stroke="var(--card-border)"
+                          strokeDasharray="3 3"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={svgGeometry.padLeft - 6}
+                          y={tick.y + 3}
+                          textAnchor="end"
+                          fontSize="10"
+                          fill="var(--text-muted)"
+                          className="font-mono"
+                        >
+                          €{tick.value >= 1000 ? `${(tick.value / 1000).toFixed(1)}k` : tick.value.toFixed(0)}
+                        </text>
+                      </g>
+                    ))}
+                    {svgGeometry.xTicks.map((tick, i) => (
                       <text
-                        x={svgGeometry.padLeft - 6}
-                        y={tick.y + 3}
-                        textAnchor="end"
+                        key={i}
+                        x={tick.x}
+                        y={svgGeometry.height - 6}
+                        textAnchor={i === 0 ? 'start' : i === svgGeometry.xTicks.length - 1 ? 'end' : 'middle'}
                         fontSize="10"
                         fill="var(--text-muted)"
                         className="font-mono"
                       >
-                        €{tick.value >= 1000 ? `${(tick.value / 1000).toFixed(1)}k` : tick.value.toFixed(0)}
+                        {formatPortfolioAxisTick(tick.ts, selectedRange, svgGeometry.timeSpan)}
                       </text>
-                    </g>
-                  ))}
-                  {svgGeometry.xTicks.map((tick, i) => (
-                    <text
-                      key={i}
-                      x={tick.x}
-                      y={svgGeometry.height - 6}
-                      textAnchor={i === 0 ? 'start' : i === svgGeometry.xTicks.length - 1 ? 'end' : 'middle'}
-                      fontSize="10"
-                      fill="var(--text-muted)"
-                      className="font-mono"
-                    >
-                      {formatAxisTick(tick.ts, selectedRange)}
-                    </text>
-                  ))}
-                  <path d={svgGeometry.areaPath} fill="url(#ktPortfolioChartFill)" />
-                  <path
-                    d={svgGeometry.linePath}
-                    fill="none"
-                    stroke={chartStrokeColor}
-                    strokeWidth="2.5"
-                    strokeLinejoin="round"
-                  />
-                  {activeHoverPoint && (
-                    <>
-                      <line
-                        x1={activeHoverPoint.x}
-                        y1={svgGeometry.padTop}
-                        x2={activeHoverPoint.x}
-                        y2={svgGeometry.height - svgGeometry.padBottom}
-                        stroke="var(--text-muted)"
-                        strokeDasharray="3 3"
-                        strokeWidth="1"
-                      />
-                      <circle
-                        cx={activeHoverPoint.x}
-                        cy={activeHoverPoint.y}
-                        r="5"
-                        fill={chartStrokeColor}
-                        stroke="#ffffff"
-                        strokeWidth="2"
-                      />
-                    </>
-                  )}
-                </svg>
+                    ))}
+                    <path d={svgGeometry.areaPath} fill="url(#ktPortfolioChartFill)" />
+                    <path
+                      d={svgGeometry.linePath}
+                      fill="none"
+                      stroke={chartStrokeColor}
+                      strokeWidth="2.5"
+                      strokeLinejoin="round"
+                    />
+                    {activeHoverPoint && (
+                      <>
+                        <line
+                          x1={activeHoverPoint.x}
+                          y1={svgGeometry.padTop}
+                          x2={activeHoverPoint.x}
+                          y2={svgGeometry.height - svgGeometry.padBottom}
+                          stroke="var(--text-muted)"
+                          strokeDasharray="3 3"
+                          strokeWidth="1"
+                        />
+                        <circle
+                          cx={activeHoverPoint.x}
+                          cy={activeHoverPoint.y}
+                          r="5"
+                          fill={chartStrokeColor}
+                          stroke="#ffffff"
+                          strokeWidth="2"
+                        />
+                      </>
+                    )}
+                  </svg>
+                </div>
               </div>
             )}
           </div>
@@ -1335,7 +1340,11 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
                                         {activeCoinHoverPoint ? (
                                           <>
                                             <span className="lt-muted">
-                                              {new Date(activeCoinHoverPoint.pt.timestamp * 1000).toLocaleString('de-DE')}
+                                              {formatPortfolioPointTimestamp(
+                                                activeCoinHoverPoint.pt.timestamp,
+                                                selectedRange,
+                                                expandedCoinGeometry.timeSpan
+                                              )}
                                             </span>
                                             <span className="font-bold lt-heading">
                                               {formatCurrency(activeCoinHoverPoint.pt.valueEur, 'EUR', activeCoinHoverPoint.pt.valueEur < 1 ? 4 : 2)}{' '}
@@ -1349,105 +1358,112 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
                                         )}
                                       </div>
 
-                                      <svg
-                                        viewBox={`0 0 ${expandedCoinGeometry.width} ${expandedCoinGeometry.height}`}
-                                        className="w-full h-44 select-none"
-                                        onMouseLeave={() => setCoinHoverIdx(null)}
-                                        onMouseMove={(e) => {
-                                          const rect = e.currentTarget.getBoundingClientRect();
-                                          const relX = (e.clientX - rect.left) / rect.width;
-                                          const plotRatio =
-                                            (relX * expandedCoinGeometry.width - expandedCoinGeometry.padLeft) /
-                                            (expandedCoinGeometry.width - expandedCoinGeometry.padLeft - expandedCoinGeometry.padRight);
-                                          const idx = Math.min(
-                                            expandedCoinGeometry.coords.length - 1,
-                                            Math.max(0, Math.round(plotRatio * (expandedCoinGeometry.coords.length - 1)))
-                                          );
-                                          setCoinHoverIdx(idx);
-                                        }}
-                                      >
-                                        {(() => {
-                                          const coinColor =
-                                            (expandedCoinStats?.changePct ?? 0) >= 0 ? '#10b981' : '#f43f5e';
-                                          return (
-                                            <>
-                                              <defs>
-                                                <linearGradient id={`ktCoinFill-${coin.symbol}`} x1="0" y1="0" x2="0" y2="1">
-                                                  <stop offset="0%" stopColor={coinColor} stopOpacity="0.24" />
-                                                  <stop offset="100%" stopColor={coinColor} stopOpacity="0.02" />
-                                                </linearGradient>
-                                              </defs>
-                                              {expandedCoinGeometry.yTicks.map((tick, i) => (
-                                                <g key={i}>
-                                                  <line
-                                                    x1={expandedCoinGeometry.padLeft}
-                                                    y1={tick.y}
-                                                    x2={expandedCoinGeometry.width - expandedCoinGeometry.padRight}
-                                                    y2={tick.y}
-                                                    stroke="var(--card-border)"
-                                                    strokeDasharray="3 3"
-                                                    strokeWidth="1"
-                                                  />
+                                      <div ref={coinChartRef} className="w-full h-44 overflow-hidden">
+                                        <svg
+                                          viewBox={`0 0 ${expandedCoinGeometry.width} ${expandedCoinGeometry.height}`}
+                                          className="w-full h-full select-none"
+                                          style={{ touchAction: 'pan-y' }}
+                                          onPointerLeave={() => setCoinHoverIdx(null)}
+                                          onPointerMove={(e) => {
+                                            const svgX = getSvgXFromPointerEvent(
+                                              e.currentTarget,
+                                              e.clientX,
+                                              e.clientY,
+                                              expandedCoinGeometry.width,
+                                              expandedCoinGeometry.height
+                                            );
+                                            setCoinHoverIdx(
+                                              findNearestChartPointIndex(expandedCoinGeometry.coords, svgX)
+                                            );
+                                          }}
+                                        >
+                                          {(() => {
+                                            const coinColor =
+                                              (expandedCoinStats?.changePct ?? 0) >= 0 ? '#10b981' : '#f43f5e';
+                                            return (
+                                              <>
+                                                <defs>
+                                                  <linearGradient id={`ktCoinFill-${coin.symbol}`} x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="0%" stopColor={coinColor} stopOpacity="0.24" />
+                                                    <stop offset="100%" stopColor={coinColor} stopOpacity="0.02" />
+                                                  </linearGradient>
+                                                </defs>
+                                                {expandedCoinGeometry.yTicks.map((tick, i) => (
+                                                  <g key={i}>
+                                                    <line
+                                                      x1={expandedCoinGeometry.padLeft}
+                                                      y1={tick.y}
+                                                      x2={expandedCoinGeometry.width - expandedCoinGeometry.padRight}
+                                                      y2={tick.y}
+                                                      stroke="var(--card-border)"
+                                                      strokeDasharray="3 3"
+                                                      strokeWidth="1"
+                                                    />
+                                                    <text
+                                                      x={expandedCoinGeometry.padLeft - 6}
+                                                      y={tick.y + 3}
+                                                      textAnchor="end"
+                                                      fontSize="10"
+                                                      fill="var(--text-muted)"
+                                                      className="font-mono"
+                                                    >
+                                                      €{tick.value < 1 ? tick.value.toFixed(3) : tick.value >= 1000 ? `${(tick.value / 1000).toFixed(1)}k` : tick.value.toFixed(2)}
+                                                    </text>
+                                                  </g>
+                                                ))}
+                                                {expandedCoinGeometry.xTicks.map((tick, i) => (
                                                   <text
-                                                    x={expandedCoinGeometry.padLeft - 6}
-                                                    y={tick.y + 3}
-                                                    textAnchor="end"
+                                                    key={i}
+                                                    x={tick.x}
+                                                    y={expandedCoinGeometry.height - 5}
+                                                    textAnchor={
+                                                      i === 0 ? 'start' : i === expandedCoinGeometry.xTicks.length - 1 ? 'end' : 'middle'
+                                                    }
                                                     fontSize="10"
                                                     fill="var(--text-muted)"
                                                     className="font-mono"
                                                   >
-                                                    €{tick.value < 1 ? tick.value.toFixed(3) : tick.value >= 1000 ? `${(tick.value / 1000).toFixed(1)}k` : tick.value.toFixed(2)}
+                                                    {formatPortfolioAxisTick(
+                                                      tick.ts,
+                                                      selectedRange,
+                                                      expandedCoinGeometry.timeSpan
+                                                    )}
                                                   </text>
-                                                </g>
-                                              ))}
-                                              {expandedCoinGeometry.xTicks.map((tick, i) => (
-                                                <text
-                                                  key={i}
-                                                  x={tick.x}
-                                                  y={expandedCoinGeometry.height - 5}
-                                                  textAnchor={
-                                                    i === 0 ? 'start' : i === expandedCoinGeometry.xTicks.length - 1 ? 'end' : 'middle'
-                                                  }
-                                                  fontSize="10"
-                                                  fill="var(--text-muted)"
-                                                  className="font-mono"
-                                                >
-                                                  {formatAxisTick(tick.ts, selectedRange)}
-                                                </text>
-                                              ))}
-                                              <path d={expandedCoinGeometry.areaPath} fill={`url(#ktCoinFill-${coin.symbol})`} />
-                                              <path
-                                                d={expandedCoinGeometry.linePath}
-                                                fill="none"
-                                                stroke={coinColor}
-                                                strokeWidth="2.2"
-                                                strokeLinejoin="round"
-                                              />
-                                              {activeCoinHoverPoint && (
-                                                <>
-                                                  <line
-                                                    x1={activeCoinHoverPoint.x}
-                                                    y1={expandedCoinGeometry.padTop}
-                                                    x2={activeCoinHoverPoint.x}
-                                                    y2={expandedCoinGeometry.height - expandedCoinGeometry.padBottom}
-                                                    stroke="var(--text-muted)"
-                                                    strokeDasharray="3 3"
-                                                    strokeWidth="1"
-                                                  />
-                                                  <circle
-                                                    cx={activeCoinHoverPoint.x}
-                                                    cy={activeCoinHoverPoint.y}
-                                                    r="4.5"
-                                                    fill={coinColor}
-                                                    stroke="#ffffff"
-                                                    strokeWidth="2"
-                                                  />
-                                                </>
-                                              )}
-                                            </>
-                                          );
-                                        })()}
-                                      </svg>
+                                                ))}
+                                                <path d={expandedCoinGeometry.areaPath} fill={`url(#ktCoinFill-${coin.symbol})`} />
+                                                <path
+                                                  d={expandedCoinGeometry.linePath}
+                                                  fill="none"
+                                                  stroke={coinColor}
+                                                  strokeWidth="2.2"
+                                                  strokeLinejoin="round"
+                                                />
+                                                {activeCoinHoverPoint && (
+                                                  <>
+                                                    <line
+                                                      x1={activeCoinHoverPoint.x}
+                                                      y1={expandedCoinGeometry.padTop}
+                                                      x2={activeCoinHoverPoint.x}
+                                                      y2={expandedCoinGeometry.height - expandedCoinGeometry.padBottom}
+                                                      stroke="var(--text-muted)"
+                                                      strokeDasharray="3 3"
+                                                      strokeWidth="1"
+                                                    />
+                                                    <circle
+                                                      cx={activeCoinHoverPoint.x}
+                                                      cy={activeCoinHoverPoint.y}
+                                                      r="4.5"
+                                                      fill={coinColor}
+                                                      stroke="#ffffff"
+                                                      strokeWidth="2"
+                                                    />
+                                                  </>
+                                                )}
+                                              </>
+                                            );
+                                          })()}
+                                        </svg>
+                                      </div>
                                     </div>
                                   )}
                                 </div>

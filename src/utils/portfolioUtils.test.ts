@@ -3,12 +3,16 @@ import type { Transaction } from './db';
 import type { PriceHistoryPoint } from './api';
 import {
   applyPortfolioFilters,
+  buildPortfolioChartGeometry,
   buildPortfolioHistorySeries,
   buildPortfolioSnapshot,
   calculateCurrentHoldings,
   DEFAULT_PORTFOLIO_FILTERS,
   DUST_THRESHOLD_EUR,
   filterPortfolioCoins,
+  findNearestChartPointIndex,
+  formatPortfolioAxisTick,
+  getSvgXFromPointerEvent,
 } from './portfolioUtils';
 import type { CoinPrices } from './priceService';
 
@@ -191,5 +195,97 @@ describe('portfolioUtils (CoinMarketCap-style Portfolio & <10€ Filter)', () =>
       sortBy: 'symbol_asc',
     });
     expect(resAlpha.visibleCoins.map((c) => c.symbol)).toEqual(['BTC', 'ETH', 'SOL']);
+  });
+
+  it('baut für ALLE-Ansicht eine echte Wochenskala trotz dichter aktueller Live-Punkte und positioniert X zeitproportional', () => {
+    const start2024 = Math.floor(Date.UTC(2024, 2, 25, 0, 0, 0) / 1000); // 25.03.2024 (KW 13)
+    const now2026 = Math.floor(Date.UTC(2026, 11, 17, 17, 45, 0) / 1000); // 17.12.2026 (KW 51)
+    const day = 86400;
+
+    const btcHistory: PriceHistoryPoint[] = [];
+    // 100 tägliche Punkte über 2024–2026
+    for (let ts = start2024; ts <= now2026 - 3 * day; ts += 10 * day) {
+      btcHistory.push({ symbol: 'BTC', timestamp: ts, priceEur: 50000, priceUsd: 55000 });
+    }
+    // 500 dichte 60-Sekunden-Live-Punkte in den letzten Stunden von 12/2026
+    for (let i = 0; i < 500; i++) {
+      btcHistory.push({
+        symbol: 'BTC',
+        timestamp: now2026 - (500 - i) * 60,
+        priceEur: 90000,
+        priceUsd: 99000,
+      });
+    }
+
+    const txs: Transaction[] = [
+      {
+        id: 'tx-2024',
+        timestamp: new Date(start2024 * 1000).toISOString(),
+        type: 'BUY',
+        asset: 'BTC',
+        amount: 0.1,
+        priceEur: 5000,
+        feeEur: 0,
+        exchange: 'Bitvavo',
+      },
+    ];
+
+    const series = buildPortfolioHistorySeries(
+      txs,
+      { BTC: btcHistory },
+      { BTC: { eur: 90000, usd: 99000 } },
+      'all',
+      now2026
+    );
+
+    // ~143 Wochen zwischen 03/2024 und 12/2026
+    expect(series.length).toBeGreaterThanOrEqual(140);
+    expect(series.length).toBeLessThanOrEqual(150);
+
+    // Gleichmäßige Wochenabstände statt Zusammendrücken in 2024
+    const firstHalfCount = series.filter((p) => p.timestamp < Math.floor(Date.UTC(2025, 7, 1) / 1000)).length;
+    expect(firstHalfCount).toBeGreaterThan(60);
+
+    const geom = buildPortfolioChartGeometry(series, 820, 220, 64, 14, 14, 26);
+    expect(geom).not.toBeNull();
+    // Ticks gleichmäßig über gesamten Zeitraum (KW 13/24 .. KW 51/26)
+    expect(formatPortfolioAxisTick(geom!.xTicks[0].ts, 'all', geom!.timeSpan)).toBe('KW 13/24');
+    expect(formatPortfolioAxisTick(geom!.xTicks[4].ts, 'all', geom!.timeSpan)).toBe('KW 51/26');
+    expect(formatPortfolioAxisTick(geom!.xTicks[2].ts, 'all', geom!.timeSpan)).not.toBe('KW 51/26');
+  });
+
+  it('rechnet Hover-Koordinaten auch bei Letterboxing (preserveAspectRatio meet) exakt um', () => {
+    const geom = buildPortfolioChartGeometry(
+      [
+        { timestamp: 1000, valueEur: 100 },
+        { timestamp: 2000, valueEur: 200 },
+        { timestamp: 3000, valueEur: 300 },
+      ],
+      820,
+      220,
+      64,
+      14,
+      14,
+      26
+    )!;
+
+    // Simuliere breiten Container (1200x220) mit viewBox 820x220 -> 190px freier Rand links/rechts
+    const fakeSvg = {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 220 }),
+    } as unknown as SVGSVGElement;
+
+    // Mitte bei clientX = 600 muss exakt auf SVG x = 410 abbilden
+    const midSvgX = getSvgXFromPointerEvent(fakeSvg, 600, 100, 820, 220);
+    expect(midSvgX).toBeCloseTo(410, 4);
+
+    // Linker Rand des sichtbaren ViewBox-Inhalts bei clientX = 190 + 64 = 254 -> SVG x = 64 (erster Punkt)
+    const startSvgX = getSvgXFromPointerEvent(fakeSvg, 190 + 64, 100, 820, 220);
+    expect(startSvgX).toBeCloseTo(64, 4);
+    expect(findNearestChartPointIndex(geom.coords, startSvgX)).toBe(0);
+
+    // Rechter Punkt bei x = 820 - 14 = 806 -> clientX = 190 + 806 = 996
+    const endSvgX = getSvgXFromPointerEvent(fakeSvg, 190 + 806, 100, 820, 220);
+    expect(endSvgX).toBeCloseTo(806, 4);
+    expect(findNearestChartPointIndex(geom.coords, endSvgX)).toBe(2);
   });
 });

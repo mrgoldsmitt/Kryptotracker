@@ -318,9 +318,23 @@ class StorageManager:
         ]
 
         if max_points > 0 and len(items) > max_points:
-            step = (len(items) - 1) / (max_points - 1)
-            sampled = [items[round(i * step)] for i in range(max_points - 1)]
-            sampled.append(items[-1])
+            min_ts = items[0]["timestamp"]
+            max_ts = items[-1]["timestamp"]
+            span = max_ts - min_ts
+            if span <= 0:
+                return items[-max_points:]
+            bucket_sec = span / max(1, max_points - 1)
+            sampled: List[Dict[str, Any]] = [items[0]]
+            last_bucket = 0
+            for item in items[1:-1]:
+                bucket = int((item["timestamp"] - min_ts) / bucket_sec)
+                if bucket != last_bucket:
+                    sampled.append(item)
+                    last_bucket = bucket
+                elif last_bucket > 0:
+                    sampled[-1] = item
+            if sampled[-1]["timestamp"] != items[-1]["timestamp"]:
+                sampled.append(items[-1])
             return sampled
         return items
 

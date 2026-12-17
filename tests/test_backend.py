@@ -81,6 +81,24 @@ def test_price_tracker_freecryptoapi_and_history(tmp_path):
     assert len(hist) == 2
     assert hist[1]["priceEur"] == 35500.0
 
+    # Time-bucketed downsampling prevents dense recent polling from crowding out earlier periods
+    eth_points = [
+        {"symbol": "ETH", "timestamp": 1700000000 + i * 86400 * 30, "price_eur": 2000.0 + i, "price_usd": 2200.0, "source": "Hist"}
+        for i in range(10)
+    ]
+    base_recent = 1700000000 + 10 * 86400 * 30
+    for j in range(100):
+        eth_points.append(
+            {"symbol": "ETH", "timestamp": base_recent + j * 60, "price_eur": 3500.0, "price_usd": 3850.0, "source": "Live"}
+        )
+    st.record_price_points(eth_points)
+    sampled_eth = st.get_price_history("ETH", range_key="all", max_points=10)
+    assert len(sampled_eth) <= 11
+    assert sampled_eth[0]["timestamp"] == 1700000000
+    assert sampled_eth[-1]["timestamp"] == base_recent + 99 * 60
+    earlier_count = sum(1 for p in sampled_eth if p["timestamp"] < base_recent)
+    assert earlier_count >= 7
+
 
 def test_fastapi_endpoints():
     client = TestClient(app)
@@ -106,7 +124,7 @@ def test_fastapi_endpoints():
 
     r_ver = client.get("/api/version")
     assert r_ver.status_code == 200
-    assert r_ver.json()["version"] == "2.3.4"
+    assert r_ver.json()["version"] == "2.3.5"
 
     import logging
     logging.getLogger("Kryptotracker.test").error("Test-Fehlermeldung für Diagnose-Log")
