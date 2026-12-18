@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.5';
+export const APP_VERSION = '2.4.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,15 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.4.0',
+    date: '2026-12-18',
+    title: 'Mobiles Theme-Menü über Kacheln & Gewinn/Verlust-Verlaufsgrafik',
+    highlights: [
+      'Mobiles Design-Menü (Theme-Liste) wird per React-Portal direkt in document.body mit festem Viewport-Offset und z-index über allen Kacheln und der Navigationsleiste gerendert (inkl. Entfernen des abschneidenden overflow-x: clip im mobilen Header).',
+      'Live-Portfolio-Verlauf (Dashboard-Widget & Live-Portfolio-Tab) bietet jetzt einen Umschalter zwischen „Vermögen“ und „Gewinn/Verlust“ (historische GuV in EUR & % inkl. 0-EUR-Nulllinie, FIFO-Einstandswert-Verlauf und erweitertem CSV-Export).',
+    ],
+  },
   {
     version: '2.3.5',
     date: '2026-12-17',

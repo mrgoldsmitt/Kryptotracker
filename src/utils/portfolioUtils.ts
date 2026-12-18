@@ -6,6 +6,7 @@ import type { CoinPrices } from './priceService';
 export const DUST_THRESHOLD_EUR = 10;
 
 export type PortfolioHistoryRange = '24h' | '7d' | '30d' | '90d' | '1y' | 'all';
+export type PortfolioChartMode = 'value' | 'pnl';
 
 const RANGE_SECONDS_MAP: Record<Exclude<PortfolioHistoryRange, 'all'>, number> = {
   '24h': 24 * 3600,
@@ -62,6 +63,9 @@ export interface PortfolioHistoryPoint {
   timestamp: number;
   valueEur: number;
   valueUsd: number;
+  costBasisEur: number;
+  pnlEur: number;
+  pnlPct: number;
 }
 
 export type PortfolioSortOption =
@@ -677,6 +681,15 @@ export interface ChartGeometry<T extends { timestamp: number; valueEur: number }
   timeSpan: number;
   yTicks: { y: number; value: number }[];
   xTicks: { x: number; ts: number }[];
+  zeroY: number | null;
+}
+
+export function formatCompactEurTick(val: number): string {
+  const abs = Math.abs(val);
+  if (abs >= 1000) {
+    return `${(val / 1000).toFixed(1)}k €`;
+  }
+  return `${val.toFixed(0)} €`;
 }
 
 export function buildPortfolioChartGeometry<T extends { timestamp: number; valueEur: number }>(
@@ -686,13 +699,14 @@ export function buildPortfolioChartGeometry<T extends { timestamp: number; value
   padLeft = 64,
   padRight = 14,
   padTop = 14,
-  padBottom = 26
+  padBottom = 26,
+  valueSelector: (pt: T) => number = (pt) => pt.valueEur
 ): ChartGeometry<T> | null {
   if (points.length < 2) return null;
-  const vals = points.map((p) => p.valueEur);
+  const vals = points.map(valueSelector);
   const min = Math.min(...vals);
   const max = Math.max(...vals);
-  const span = max - min || Math.max(min * 0.02, 1);
+  const span = max - min || Math.max(Math.abs(min) * 0.02, 1);
   const plotW = Math.max(1, width - padLeft - padRight);
   const plotH = Math.max(1, height - padTop - padBottom);
 
@@ -702,12 +716,14 @@ export function buildPortfolioChartGeometry<T extends { timestamp: number; value
 
   const coords = points.map((pt) => ({
     x: padLeft + ((pt.timestamp - minTs) / timeSpan) * plotW,
-    y: padTop + plotH - ((pt.valueEur - min) / span) * plotH,
+    y: padTop + plotH - ((valueSelector(pt) - min) / span) * plotH,
     pt,
   }));
 
+  const zeroY = min < 0 && max > 0 ? padTop + plotH - ((0 - min) / span) * plotH : null;
+
   const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
-  const baselineY = (padTop + plotH).toFixed(1);
+  const baselineY = (zeroY !== null ? zeroY : padTop + plotH).toFixed(1);
   const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${baselineY} L ${coords[0].x.toFixed(1)} ${baselineY} Z`;
 
   const yTicks = [0, 0.5, 1].map((ratio) => ({
@@ -741,6 +757,7 @@ export function buildPortfolioChartGeometry<T extends { timestamp: number; value
     timeSpan,
     yTicks,
     xTicks,
+    zeroY,
   };
 }
 
@@ -836,8 +853,16 @@ export function buildPortfolioHistorySeries(
     }
   }
 
+  // Interne Transfers paaren (ohne Input-Mutation), damit FIFO-Einstandskosten erhalten bleiben
+  const nonFiatTxs = transactions.filter((tx) => {
+    const asset = tx.asset.trim().toUpperCase();
+    return asset && !fiatSet.has(asset);
+  });
+  const pairedTxs = FIFOEngine.pairTransfers(nonFiatTxs);
+  const pairedById = new Map<string, Transaction>(pairedTxs.map((tx) => [tx.id, tx]));
+
   // Transaktionen chronologisch aufbereiten
-  const sortedTxs = [...transactions]
+  const sortedTxs = pairedTxs
     .map((tx) => ({
       tx,
       asset: tx.asset.trim().toUpperCase(),
@@ -845,6 +870,8 @@ export function buildPortfolioHistorySeries(
     }))
     .filter((item) => item.asset && !fiatSet.has(item.asset) && Number.isFinite(item.tsSec))
     .sort((a, b) => {
+      if (a.tx.linkedTransferId === b.tx.id && a.tx.type === 'TRANSFER_OUT' && b.tx.type === 'TRANSFER_IN') return -1;
+      if (b.tx.linkedTransferId === a.tx.id && b.tx.type === 'TRANSFER_OUT' && a.tx.type === 'TRANSFER_IN') return 1;
       if (a.tsSec !== b.tsSec) return a.tsSec - b.tsSec;
       const isAIn = ['BUY', 'TRANSFER_IN', 'STAKING', 'AIRDROP'].includes(a.tx.type) ? 0 : 1;
       const isBIn = ['BUY', 'TRANSFER_IN', 'STAKING', 'AIRDROP'].includes(b.tx.type) ? 0 : 1;
@@ -892,6 +919,23 @@ export function buildPortfolioHistorySeries(
   }
 
   const runningHoldings: Record<string, number> = {};
+  const lotsByAsset: Record<string, { remainingAmount: number; unitCostEur: number }[]> = {};
+  const consumeFifoLots = (asset: string, amountToConsume: number) => {
+    let rem = amountToConsume;
+    const queue = lotsByAsset[asset];
+    if (!queue) return;
+    while (rem > 1e-12 && queue.length > 0) {
+      const head = queue[0];
+      if (head.remainingAmount <= rem + 1e-12) {
+        rem -= head.remainingAmount;
+        queue.shift();
+      } else {
+        head.remainingAmount -= rem;
+        rem = 0;
+      }
+    }
+  };
+
   let txIdx = 0;
   const result: PortfolioHistoryPoint[] = [];
 
@@ -902,26 +946,60 @@ export function buildPortfolioHistorySeries(
     while (txIdx < sortedTxs.length && sortedTxs[txIdx].tsSec <= t) {
       const { tx, asset } = sortedTxs[txIdx];
       if (!runningHoldings[asset]) runningHoldings[asset] = 0;
+      if (!lotsByAsset[asset]) lotsByAsset[asset] = [];
 
-      if (tx.type === 'BUY' || tx.type === 'TRANSFER_IN' || tx.type === 'STAKING' || tx.type === 'AIRDROP') {
+      if (tx.type === 'BUY' || tx.type === 'STAKING' || tx.type === 'AIRDROP') {
         runningHoldings[asset] += tx.amount;
-      } else if (tx.type === 'SELL' || tx.type === 'TRANSFER_OUT' || tx.type === 'FEE') {
+        const unitCostEur = tx.amount > 0 ? (tx.priceEur + (tx.feeEur || 0)) / tx.amount : 0;
+        if (tx.amount > 1e-12) {
+          lotsByAsset[asset].push({ remainingAmount: tx.amount, unitCostEur });
+        }
+      } else if (tx.type === 'TRANSFER_IN') {
+        runningHoldings[asset] += tx.amount;
+        const hasPairedOut = Boolean(tx.linkedTransferId && pairedById.has(tx.linkedTransferId));
+        if (!hasPairedOut && tx.amount > 1e-12) {
+          const unitCostEur = tx.amount > 0 ? (tx.priceEur + (tx.feeEur || 0)) / tx.amount : 0;
+          lotsByAsset[asset].push({ remainingAmount: tx.amount, unitCostEur });
+        }
+      } else if (tx.type === 'SELL' || tx.type === 'FEE') {
         runningHoldings[asset] -= tx.amount;
+        consumeFifoLots(asset, tx.amount);
+      } else if (tx.type === 'TRANSFER_OUT') {
+        runningHoldings[asset] -= tx.amount;
+        const pairedIn = tx.linkedTransferId ? pairedById.get(tx.linkedTransferId) : undefined;
+        if (pairedIn) {
+          const feeDiff = Math.max(0, tx.amount - pairedIn.amount);
+          if (feeDiff > 1e-12) {
+            consumeFifoLots(asset, feeDiff);
+          }
+        } else {
+          consumeFifoLots(asset, tx.amount);
+        }
       }
       txIdx++;
     }
 
     let valueEur = 0;
     let valueUsd = 0;
+    let costBasisEur = 0;
 
     for (const [asset, amt] of Object.entries(runningHoldings)) {
       if (amt <= 1e-8) continue;
       const p = lookupHistoryPriceAt(sortedHistories[asset], t, livePrices[asset], isLivePoint);
       valueEur += amt * p.eur;
       valueUsd += amt * p.usd;
+      const lots = lotsByAsset[asset];
+      if (lots && lots.length > 0) {
+        for (const lot of lots) {
+          costBasisEur += lot.remainingAmount * lot.unitCostEur;
+        }
+      }
     }
 
-    result.push({ timestamp: t, valueEur, valueUsd });
+    const pnlEur = valueEur - costBasisEur;
+    const pnlPct = costBasisEur > 0 ? (pnlEur / costBasisEur) * 100 : 0;
+
+    result.push({ timestamp: t, valueEur, valueUsd, costBasisEur, pnlEur, pnlPct });
   }
 
   return result;

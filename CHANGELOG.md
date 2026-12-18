@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.4.0 (2026-12-18)
+- **Mobiles Theme-Dropdown (`src/App.tsx`, `src/index.css`):**
+  - Theme-Liste wird per `createPortal(..., document.body)` (`fixed z-[9999]`) mit dynamischer Positionierung gerendert und `overflow-x: clip` am mobilen `.lt-header` entfernt, sodass das Menü auf Smartphones nicht mehr hinter der Navigationsleiste bzw. den Kacheln verschwindet.
+- **Gewinn-/Verlust-Verlaufsgrafik (`src/utils/portfolioUtils.ts`, `PortfolioHistoryCard.tsx`, `LiveMarketTracker.tsx`):**
+  - `buildPortfolioHistorySeries` berechnet zu jedem historischen Zeitpunkt nun zusätzlich FIFO-Einstandswert (`costBasisEur`), `pnlEur` und `pnlPct` (inkl. steuerneutraler Transfers & Teilverkäufe).
+  - Neuer Umschalter **Vermögen | Gewinn/Verlust** in beiden Verlaufscharts inkl. `0 €`-Nulllinie, negativer Y-Achsen-Skalierung, Hover-Details (GuV, Wert, Einstand) und erweitertem CSV-Export.
+
 ## v2.3.5 (2026-12-17)
 - **Live-Portfolio-Verlauf (Wochenskala & Zeitachse):**
   - `buildPortfolioHistorySeries` und `buildPortfolioChartGeometry` (`src/utils/portfolioUtils.ts`) bauen die `ALLE`-Gesamtansicht nun auf eine echte Wochenskala (`KW XX/JJ`) um und positionieren alle Datenpunkte streng zeitproportional statt nach Array-Index.

@@ -8,10 +8,12 @@ import {
   buildPortfolioHistorySeries,
   countActiveCustomFilters,
   findNearestChartPointIndex,
+  formatCompactEurTick,
   formatPortfolioAxisTick,
   formatPortfolioPointTimestamp,
   getHistoryBackfillConfig,
   getSvgXFromPointerEvent,
+  type PortfolioChartMode,
   type PortfolioFilters,
   type PortfolioHistoryRange,
 } from '../utils/portfolioUtils';
@@ -48,6 +50,7 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
   onOpenLivePortfolio,
 }) => {
   const [range, setRange] = useState<PortfolioHistoryRange>('30d');
+  const [chartMode, setChartMode] = useState<PortfolioChartMode>('value');
   const [histories, setHistories] = useState<Record<string, PriceHistoryPoint[]>>({});
   const [loading, setLoading] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -148,14 +151,20 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
 
   const geometry = useMemo(() => {
     const padLeft = svgSize.width < 440 ? 54 : 64;
-    const base = buildPortfolioChartGeometry(series, svgSize.width, svgSize.height, padLeft, 14, 14, 26);
+    const selector = chartMode === 'pnl' ? (p: (typeof series)[number]) => p.pnlEur : (p: (typeof series)[number]) => p.valueEur;
+    const base = buildPortfolioChartGeometry(series, svgSize.width, svgSize.height, padLeft, 14, 14, 26, selector);
     if (!base) return null;
-    const first = series[0].valueEur;
-    const last = series[series.length - 1].valueEur;
-    const diffEur = last - first;
-    const diffPct = first > 0 ? (diffEur / first) * 100 : 0;
-    return { ...base, diffEur, diffPct, last };
-  }, [series, svgSize.width, svgSize.height]);
+    const first = series[0];
+    const last = series[series.length - 1];
+    const diffEur = chartMode === 'pnl' ? last.pnlEur - first.pnlEur : last.valueEur - first.valueEur;
+    const diffPct =
+      chartMode === 'pnl'
+        ? last.pnlPct
+        : first.valueEur > 0
+          ? (diffEur / first.valueEur) * 100
+          : 0;
+    return { ...base, diffEur, diffPct, lastPnlEur: last.pnlEur };
+  }, [series, svgSize.width, svgSize.height, chartMode]);
 
   const activePoint =
     geometry && hoverIdx !== null && geometry.coords[hoverIdx]
@@ -164,7 +173,10 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
         ? geometry.coords[geometry.coords.length - 1]
         : null;
 
-  const isPositive = (geometry?.diffEur ?? 0) >= 0;
+  const isPositive =
+    chartMode === 'pnl'
+      ? (activePoint ? activePoint.pt.pnlEur : geometry?.lastPnlEur ?? 0) >= 0
+      : (geometry?.diffEur ?? 0) >= 0;
   const strokeColor = isPositive ? '#10b981' : '#f43f5e';
   const activeFilterCount = countActiveCustomFilters(filters);
 
@@ -180,22 +192,72 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
             {geometry && (
               <span
                 className={`inline-flex items-center gap-1 text-xs font-mono font-semibold px-2 py-0.5 rounded-lg ${
-                  isPositive ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500'
+                  (chartMode === 'pnl' ? geometry.diffEur >= 0 : isPositive)
+                    ? 'bg-emerald-500/15 text-emerald-500'
+                    : 'bg-rose-500/15 text-rose-500'
                 }`}
               >
-                {isPositive ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                {isPositive ? '+' : ''}
-                {geometry.diffEur.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € (
-                {isPositive ? '+' : ''}
-                {geometry.diffPct.toFixed(2)}%)
+                {(chartMode === 'pnl' ? geometry.diffEur >= 0 : isPositive) ? (
+                  <TrendingUp size={12} />
+                ) : (
+                  <TrendingDown size={12} />
+                )}
+                {chartMode === 'pnl' ? 'Δ Zeitraum: ' : ''}
+                {geometry.diffEur >= 0 ? '+' : ''}
+                {geometry.diffEur.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €
+                {chartMode === 'value' && (
+                  <>
+                    {' '}
+                    ({geometry.diffPct >= 0 ? '+' : ''}
+                    {geometry.diffPct.toFixed(2)}%)
+                  </>
+                )}
               </span>
             )}
           </div>
           {activePoint && geometry && (
             <div className="text-xs lt-muted mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="font-mono font-bold lt-heading text-sm">
-                €{activePoint.pt.valueEur.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
+              {chartMode === 'pnl' ? (
+                <>
+                  <span
+                    className={`font-mono font-bold text-sm ${
+                      activePoint.pt.pnlEur >= 0 ? 'text-emerald-500' : 'text-rose-500'
+                    }`}
+                  >
+                    {activePoint.pt.pnlEur >= 0 ? '+' : ''}
+                    {activePoint.pt.pnlEur.toLocaleString('de-DE', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    € ({activePoint.pt.pnlPct >= 0 ? '+' : ''}
+                    {activePoint.pt.pnlPct.toFixed(2)}%)
+                  </span>
+                  <span>
+                    · Wert:{' '}
+                    <strong className="font-mono lt-text">
+                      {activePoint.pt.valueEur.toLocaleString('de-DE', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}{' '}
+                      €
+                    </strong>
+                  </span>
+                  <span>
+                    · Einstand:{' '}
+                    <strong className="font-mono lt-text">
+                      {activePoint.pt.costBasisEur.toLocaleString('de-DE', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}{' '}
+                      €
+                    </strong>
+                  </span>
+                </>
+              ) : (
+                <span className="font-mono font-bold lt-heading text-sm">
+                  €{activePoint.pt.valueEur.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              )}
               <span>
                 · {formatPortfolioPointTimestamp(activePoint.pt.timestamp, range, geometry.timeSpan)}
               </span>
@@ -207,6 +269,30 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl p-0.5 lt-card-subtle border lt-border" role="group" aria-label="Chart-Modus">
+            {(
+              [
+                { id: 'value', label: 'Vermögen' },
+                { id: 'pnl', label: 'Gewinn/Verlust' },
+              ] as const
+            ).map((modeOpt) => (
+              <button
+                key={modeOpt.id}
+                type="button"
+                onClick={() => {
+                  setHoverIdx(null);
+                  setChartMode(modeOpt.id);
+                }}
+                aria-pressed={chartMode === modeOpt.id}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  chartMode === modeOpt.id ? 'lt-btn-primary' : 'lt-muted hover:opacity-85'
+                }`}
+              >
+                {modeOpt.label}
+              </button>
+            ))}
+          </div>
+
           <div className="inline-flex rounded-xl p-0.5 lt-card-subtle border lt-border">
             {RANGE_OPTIONS.map((opt) => (
               <button
@@ -301,12 +387,23 @@ export const PortfolioHistoryCard: React.FC<PortfolioHistoryCardProps> = ({
                   opacity="0.55"
                   fontFamily="monospace"
                 >
-                  {t.value >= 1000
-                    ? `${(t.value / 1000).toFixed(1)}k €`
-                    : `${t.value.toFixed(0)} €`}
+                  {formatCompactEurTick(t.value)}
                 </text>
               </g>
             ))}
+
+            {chartMode === 'pnl' && geometry.zeroY !== null && (
+              <line
+                x1={geometry.padLeft}
+                x2={geometry.width - geometry.padRight}
+                y1={geometry.zeroY}
+                y2={geometry.zeroY}
+                stroke="currentColor"
+                strokeOpacity="0.35"
+                strokeWidth="1.2"
+                strokeDasharray="4 3"
+              />
+            )}
 
             <path d={geometry.areaPath} fill="url(#dashPortfolioGrad)" />
             <path d={geometry.linePath} fill="none" stroke={strokeColor} strokeWidth="2.2" strokeLinejoin="round" />

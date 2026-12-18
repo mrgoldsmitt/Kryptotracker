@@ -288,4 +288,105 @@ describe('portfolioUtils (CoinMarketCap-style Portfolio & <10€ Filter)', () =>
     expect(endSvgX).toBeCloseTo(806, 4);
     expect(findNearestChartPointIndex(geom.coords, endSvgX)).toBe(2);
   });
+
+  it('berechnet historischen Einstandswert, GuV (EUR & %) inkl. Teilverkauf und steuerneutralem Transfer', () => {
+    const t0 = 1700000000;
+    const t1 = t0 + 86400;
+    const t2 = t0 + 2 * 86400;
+    const t3 = t0 + 3 * 86400;
+    const now = t0 + 4 * 86400;
+
+    const txs: Transaction[] = [
+      {
+        id: 'buy-1',
+        timestamp: new Date((t0 + 60) * 1000).toISOString(),
+        type: 'BUY',
+        asset: 'BTC',
+        amount: 1.0,
+        priceEur: 30000,
+        feeEur: 100, // Einstand = 30100 €
+        exchange: 'Bitvavo',
+      },
+      {
+        id: 'tx-out',
+        timestamp: new Date((t1 + 60) * 1000).toISOString(),
+        type: 'TRANSFER_OUT',
+        asset: 'BTC',
+        amount: 1.0,
+        priceEur: 0,
+        feeEur: 0,
+        exchange: 'Bitvavo',
+      },
+      {
+        id: 'tx-in',
+        timestamp: new Date((t1 + 120) * 1000).toISOString(),
+        type: 'TRANSFER_IN',
+        asset: 'BTC',
+        amount: 1.0,
+        priceEur: 0,
+        feeEur: 0,
+        exchange: 'Ledger Live',
+      },
+      {
+        id: 'sell-half',
+        timestamp: new Date((t2 + 60) * 1000).toISOString(),
+        type: 'SELL',
+        asset: 'BTC',
+        amount: 0.5,
+        priceEur: 20000,
+        feeEur: 0,
+        exchange: 'Ledger Live',
+      },
+    ];
+
+    const btcHist: PriceHistoryPoint[] = [
+      { symbol: 'BTC', timestamp: t0, priceEur: 30000, priceUsd: 33000 },
+      { symbol: 'BTC', timestamp: t1 + 3600, priceEur: 25000, priceUsd: 27500 }, // Verlust: 25000 - 30100 = -5100
+      { symbol: 'BTC', timestamp: t3, priceEur: 40000, priceUsd: 44000 }, // Nach Teilverkauf: 0.5 BTC @ 40000 = 20000, Einstand = 15050 -> +4950
+    ];
+
+    const series = buildPortfolioHistorySeries(
+      txs,
+      { BTC: btcHist },
+      { BTC: { eur: 40000, usd: 44000 } },
+      '7d',
+      now
+    );
+
+    const pTransfer = series.find((p) => p.timestamp === t1 + 3600)!;
+    expect(pTransfer.costBasisEur).toBeCloseTo(30100, 2);
+    expect(pTransfer.valueEur).toBeCloseTo(25000, 2);
+    expect(pTransfer.pnlEur).toBeCloseTo(-5100, 2);
+    expect(pTransfer.pnlPct).toBeCloseTo((-5100 / 30100) * 100, 2);
+
+    const pAfterSell = series.find((p) => p.timestamp === t3)!;
+    expect(pAfterSell.costBasisEur).toBeCloseTo(15050, 2);
+    expect(pAfterSell.valueEur).toBeCloseTo(20000, 2);
+    expect(pAfterSell.pnlEur).toBeCloseTo(4950, 2);
+    expect(pAfterSell.pnlPct).toBeCloseTo((4950 / 15050) * 100, 2);
+  });
+
+  it('unterstützt negative GuV-Werte und berechnet die 0-EUR-Nulllinie in buildPortfolioChartGeometry', () => {
+    const geom = buildPortfolioChartGeometry(
+      [
+        { timestamp: 1000, valueEur: 1000, pnlEur: -200 },
+        { timestamp: 2000, valueEur: 1200, pnlEur: 0 },
+        { timestamp: 3000, valueEur: 1400, pnlEur: 200 },
+      ],
+      820,
+      220,
+      64,
+      14,
+      14,
+      26,
+      (p) => p.pnlEur
+    )!;
+
+    expect(geom.min).toBe(-200);
+    expect(geom.max).toBe(200);
+    // plotH = 220 - 14 - 26 = 180; 0 liegt exakt in der Mitte -> y = 14 + 90 = 104
+    expect(geom.zeroY).toBeCloseTo(104, 4);
+    expect(geom.coords[1].y).toBeCloseTo(104, 4);
+    expect(geom.areaPath).toContain('104.0');
+  });
 });

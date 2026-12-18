@@ -32,10 +32,12 @@ import {
   buildPortfolioSnapshot,
   countActiveCustomFilters,
   findNearestChartPointIndex,
+  formatCompactEurTick,
   formatPortfolioAxisTick,
   formatPortfolioPointTimestamp,
   getHistoryBackfillConfig,
   getSvgXFromPointerEvent,
+  type PortfolioChartMode,
   type PortfolioCoinRow,
   type PortfolioFilters,
   type PortfolioHistoryRange,
@@ -121,6 +123,7 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const [selectedRange, setSelectedRange] = useState<PortfolioHistoryRange>('7d');
+  const [chartMode, setChartMode] = useState<PortfolioChartMode>('value');
   const [priceHistories, setPriceHistories] = useState<Record<string, PriceHistoryPoint[]>>({});
   const [historyLoading, setHistoryLoading] = useState(false);
   const [isBackfilling, setIsBackfilling] = useState(false);
@@ -403,16 +406,21 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
 
   const chartStats = useMemo(() => {
     if (portfolioSeries.length === 0) return null;
-    const vals = portfolioSeries.map((p) => p.valueEur);
+    const vals = portfolioSeries.map((p) => (chartMode === 'pnl' ? p.pnlEur : p.valueEur));
     const min = Math.min(...vals);
     const max = Math.max(...vals);
     const last = vals[vals.length - 1];
-    const firstNonZero = vals.find((v) => v > 0) ?? vals[0];
-    const baseline = vals[0] > 0 ? vals[0] : firstNonZero;
+    const firstNonZero = vals.find((v) => v !== 0) ?? vals[0];
+    const baseline = chartMode === 'pnl' ? vals[0] : vals[0] > 0 ? vals[0] : firstNonZero;
     const changeEur = last - baseline;
-    const changePct = baseline > 0 ? (changeEur / baseline) * 100 : 0;
+    const changePct =
+      chartMode === 'pnl'
+        ? portfolioSeries[portfolioSeries.length - 1].pnlPct
+        : baseline > 0
+          ? (changeEur / baseline) * 100
+          : 0;
     return { min, max, baseline, last, changeEur, changePct, count: portfolioSeries.length };
-  }, [portfolioSeries]);
+  }, [portfolioSeries, chartMode]);
 
   const hasPortfolioChart = portfolioSeries.length >= 2 && !historyLoading && !isBackfilling;
   useEffect(() => {
@@ -445,15 +453,17 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
         portfolioSvgSize.width < 440 ? 58 : 72,
         16,
         16,
-        26
+        26,
+        chartMode === 'pnl' ? (p) => p.pnlEur : (p) => p.valueEur
       ),
-    [portfolioSeries, portfolioSvgSize.width, portfolioSvgSize.height]
+    [portfolioSeries, portfolioSvgSize.width, portfolioSvgSize.height, chartMode]
   );
 
   const activeHoverPoint =
     hoverIdx !== null && svgGeometry && svgGeometry.coords[hoverIdx] ? svgGeometry.coords[hoverIdx] : null;
 
-  const isPeriodPositive = (chartStats?.changeEur ?? 0) >= 0;
+  const isPeriodPositive =
+    chartMode === 'pnl' ? (chartStats?.last ?? 0) >= 0 : (chartStats?.changeEur ?? 0) >= 0;
   const chartStrokeColor = isPeriodPositive ? '#10b981' : '#f43f5e';
   const activeRangeLabel = RANGE_OPTIONS.find((r) => r.id === selectedRange)?.label ?? selectedRange;
 
@@ -577,10 +587,10 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
   const handleExportCsv = () => {
     if (portfolioSeries.length === 0) return;
     const rows = [
-      'Zeitstempel;ISO_Datum;Portfoliowert_EUR;Portfoliowert_USD',
+      'Zeitstempel;ISO_Datum;Portfoliowert_EUR;Portfoliowert_USD;Einstand_EUR;GuV_EUR;GuV_Prozent',
       ...portfolioSeries.map(
         (p) =>
-          `${p.timestamp};${new Date(p.timestamp * 1000).toISOString()};${p.valueEur.toFixed(2)};${p.valueUsd.toFixed(2)}`
+          `${p.timestamp};${new Date(p.timestamp * 1000).toISOString()};${p.valueEur.toFixed(2)};${p.valueUsd.toFixed(2)};${p.costBasisEur.toFixed(2)};${p.pnlEur.toFixed(2)};${p.pnlPct.toFixed(2)}`
       ),
     ];
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -812,8 +822,36 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
                 )}
               </div>
 
-              {/* Range Controls & Backfill / Export */}
+              {/* Mode & Range Controls & Backfill / Export */}
               <div className="flex flex-wrap items-center gap-2 self-stretch xl:self-auto justify-start xl:justify-end">
+                <div
+                  className="flex gap-1 lt-card-subtle p-1 rounded-xl"
+                  role="group"
+                  aria-label="Chart-Modus"
+                >
+                  {(
+                    [
+                      { id: 'value', label: 'Vermögen' },
+                      { id: 'pnl', label: 'Gewinn/Verlust' },
+                    ] as const
+                  ).map((modeOpt) => (
+                    <button
+                      key={modeOpt.id}
+                      type="button"
+                      onClick={() => {
+                        setHoverIdx(null);
+                        setChartMode(modeOpt.id);
+                      }}
+                      aria-pressed={chartMode === modeOpt.id}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        chartMode === modeOpt.id ? 'lt-btn-primary' : 'lt-muted hover:opacity-80'
+                      }`}
+                    >
+                      {modeOpt.label}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="flex gap-1 lt-card-subtle p-1 rounded-xl">
                   {RANGE_OPTIONS.map((r) => (
                     <button
@@ -858,11 +896,29 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
             {chartStats && (
               <div className="flex flex-wrap gap-4 text-xs lt-muted border-t lt-border pt-3">
                 <span>
-                  Zeitraum ({RANGE_OPTIONS.find((r) => r.id === selectedRange)?.label}):{' '}
-                  <strong className={`font-mono ${isPeriodPositive ? 'text-emerald-500' : 'text-rose-500'}`}>
+                  {chartMode === 'pnl'
+                    ? `GuV-Änderung (${RANGE_OPTIONS.find((r) => r.id === selectedRange)?.label}): `
+                    : `Zeitraum (${RANGE_OPTIONS.find((r) => r.id === selectedRange)?.label}): `}
+                  <strong
+                    className={`font-mono ${
+                      chartStats.changeEur >= 0 ? 'text-emerald-500' : 'text-rose-500'
+                    }`}
+                  >
                     {chartStats.changeEur >= 0 ? '+' : ''}
-                    {formatCurrency(chartStats.changeEur, 'EUR')} ({chartStats.changePct >= 0 ? '+' : ''}
-                    {chartStats.changePct.toFixed(2)}%)
+                    {formatCurrency(chartStats.changeEur, 'EUR')}
+                    {chartMode === 'pnl' ? (
+                      <>
+                        {' '}
+                        (Aktuell: {chartStats.changePct >= 0 ? '+' : ''}
+                        {chartStats.changePct.toFixed(2)}%)
+                      </>
+                    ) : (
+                      <>
+                        {' '}
+                        ({chartStats.changePct >= 0 ? '+' : ''}
+                        {chartStats.changePct.toFixed(2)}%)
+                      </>
+                    )}
                   </strong>
                 </span>
                 <span>
@@ -905,12 +961,27 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
                       <span className="font-mono lt-muted">
                         {formatPortfolioPointTimestamp(activeHoverPoint.pt.timestamp, selectedRange, svgGeometry.timeSpan)}
                       </span>
-                      <span className="font-mono font-bold lt-heading">
-                        {formatCurrency(activeHoverPoint.pt.valueEur, 'EUR')}{' '}
-                        <span className="lt-muted font-normal">
-                          ({formatCurrency(activeHoverPoint.pt.valueUsd, 'USD')})
+                      {chartMode === 'pnl' ? (
+                        <span className="font-mono font-bold lt-heading">
+                          <span className={activeHoverPoint.pt.pnlEur >= 0 ? 'text-emerald-500' : 'text-rose-500'}>
+                            GuV {activeHoverPoint.pt.pnlEur >= 0 ? '+' : ''}
+                            {formatCurrency(activeHoverPoint.pt.pnlEur, 'EUR')} (
+                            {activeHoverPoint.pt.pnlPct >= 0 ? '+' : ''}
+                            {activeHoverPoint.pt.pnlPct.toFixed(2)}%)
+                          </span>{' '}
+                          <span className="lt-muted font-normal">
+                            · Wert {formatCurrency(activeHoverPoint.pt.valueEur, 'EUR')} · Einstand{' '}
+                            {formatCurrency(activeHoverPoint.pt.costBasisEur, 'EUR')}
+                          </span>
                         </span>
-                      </span>
+                      ) : (
+                        <span className="font-mono font-bold lt-heading">
+                          {formatCurrency(activeHoverPoint.pt.valueEur, 'EUR')}{' '}
+                          <span className="lt-muted font-normal">
+                            ({formatCurrency(activeHoverPoint.pt.valueUsd, 'USD')})
+                          </span>
+                        </span>
+                      )}
                     </div>
                   ) : (
                     <div className="flex justify-between w-full text-[11px] font-mono lt-muted px-1">
@@ -962,10 +1033,22 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
                           fill="var(--text-muted)"
                           className="font-mono"
                         >
-                          €{tick.value >= 1000 ? `${(tick.value / 1000).toFixed(1)}k` : tick.value.toFixed(0)}
+                          {formatCompactEurTick(tick.value)}
                         </text>
                       </g>
                     ))}
+                    {chartMode === 'pnl' && svgGeometry.zeroY !== null && (
+                      <line
+                        x1={svgGeometry.padLeft}
+                        y1={svgGeometry.zeroY}
+                        x2={svgGeometry.width - svgGeometry.padRight}
+                        y2={svgGeometry.zeroY}
+                        stroke="var(--text-muted)"
+                        strokeOpacity="0.6"
+                        strokeDasharray="4 3"
+                        strokeWidth="1.2"
+                      />
+                    )}
                     {svgGeometry.xTicks.map((tick, i) => (
                       <text
                         key={i}

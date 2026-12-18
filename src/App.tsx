@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Database,
   Link,
@@ -87,6 +88,7 @@ export const App: React.FC = () => {
   const [fifoMode, setFifoMode] = useState<FifoMode>('global');
   const [theme, setTheme] = useState<ThemeId>(() => getInitialTheme());
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
+  const [themeMenuPos, setThemeMenuPos] = useState<{ top: number; right: number } | null>(null);
 
   const [calcResult, setCalcResult] = useState<TaxCalculationResult | null>(null);
   const [isCalculating, setIsCalculating] = useState(false);
@@ -132,23 +134,63 @@ export const App: React.FC = () => {
     setPricesLastUpdated(updatedAt);
   }, []);
 
-  const themeMenuRef = useRef<HTMLDivElement | null>(null);
+  const themeButtonRef = useRef<HTMLDivElement | null>(null);
+  const themeDropdownRef = useRef<HTMLDivElement | null>(null);
 
   // Apply Lerntoolbox-style theme whenever it changes
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
-  // Close theme menu on outside click
+  const updateThemeMenuPos = useCallback(() => {
+    const el = themeButtonRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const menuWidth = 208; // w-52
+    const maxRight = Math.max(10, window.innerWidth - menuWidth - 10);
+    const right = Math.max(10, Math.min(window.innerWidth - rect.right, maxRight));
+    setThemeMenuPos({
+      top: rect.bottom + 8,
+      right,
+    });
+  }, []);
+
+  // Position & close theme menu on outside pointerdown, Escape, resize, or scroll
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+    if (!isThemeMenuOpen) return;
+    updateThemeMenuPos();
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (
+        themeButtonRef.current &&
+        !themeButtonRef.current.contains(target) &&
+        themeDropdownRef.current &&
+        !themeDropdownRef.current.contains(target)
+      ) {
         setIsThemeMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsThemeMenuOpen(false);
+      }
+    };
+
+    const handleReposition = () => updateThemeMenuPos();
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+    };
+  }, [isThemeMenuOpen, updateThemeMenuPos]);
 
   // Berechne die aktuellen Bestände lokal aus Transaktionen
   const holdings = useMemo(() => {
@@ -586,48 +628,66 @@ export const App: React.FC = () => {
               <span className="hidden lg:inline">LAN</span>
             </button>
             {/* Theme Selector Dropdown (Lerntoolbox 5 Themes) */}
-            <div className="relative" ref={themeMenuRef}>
+            <div className="relative" ref={themeButtonRef}>
               <button
                 type="button"
-                onClick={() => setIsThemeMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  if (!isThemeMenuOpen) {
+                    updateThemeMenuPos();
+                  }
+                  setIsThemeMenuOpen((prev) => !prev);
+                }}
                 title={`Design wechseln (Aktuell: ${activeThemeMeta.label})`}
                 aria-label={`Design wechseln – aktuell ${activeThemeMeta.label}`}
                 aria-expanded={isThemeMenuOpen}
+                aria-haspopup="menu"
                 className="lt-btn-secondary flex items-center gap-1.5 rounded-lg p-1.5 sm:px-2.5 sm:py-1.5 text-xs"
               >
                 {renderThemeIcon(theme)}
                 <span className="hidden md:inline">{activeThemeMeta.shortLabel}</span>
               </button>
 
-              {isThemeMenuOpen && (
-                <div className="lt-modal absolute right-0 mt-2 w-52 rounded-xl p-1.5 z-50">
-                  <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider lt-muted border-b lt-border mb-1">
-                    Design-Stil (Lerntoolbox)
-                  </div>
-                  {THEMES.map((t) => {
-                    const isActive = t.id === theme;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => {
-                          setTheme(t.id);
-                          setIsThemeMenuOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
-                          isActive ? 'lt-btn-primary' : 'lt-text hover:bg-black/5'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2">
-                          {renderThemeIcon(t.id)}
-                          <span>{t.label}</span>
-                        </span>
-                        {isActive && <span className="text-[10px] font-bold">Aktiv</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              {isThemeMenuOpen &&
+                themeMenuPos &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                  <div
+                    ref={themeDropdownRef}
+                    role="menu"
+                    aria-label="Design-Stil auswählen"
+                    className="lt-modal fixed w-52 rounded-xl p-1.5 z-[9999]"
+                    style={{ top: themeMenuPos.top, right: themeMenuPos.right }}
+                  >
+                    <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider lt-muted border-b lt-border mb-1">
+                      Design-Stil (Lerntoolbox)
+                    </div>
+                    {THEMES.map((t) => {
+                      const isActive = t.id === theme;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isActive}
+                          onClick={() => {
+                            setTheme(t.id);
+                            setIsThemeMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                            isActive ? 'lt-btn-primary' : 'lt-text hover:bg-black/5'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            {renderThemeIcon(t.id)}
+                            <span>{t.label}</span>
+                          </span>
+                          {isActive && <span className="text-[10px] font-bold">Aktiv</span>}
+                        </button>
+                      );
+                    })}
+                  </div>,
+                  document.body
+                )}
             </div>
 
             <button
