@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   ArrowUpDown,
 } from 'lucide-react';
+import { CryptoIcon } from './CryptoIcon';
 import type { Transaction } from '../utils/db';
 import type { PortfolioFilters } from '../utils/portfolioUtils';
 
@@ -489,7 +490,10 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
                             className="lt-input w-16 rounded p-1.5 text-xs font-mono"
                           />
                         ) : (
-                          tx.asset
+                          <span className="inline-flex items-center gap-1.5">
+                            <CryptoIcon symbol={tx.asset} size={18} />
+                            <span>{tx.asset}</span>
+                          </span>
                         )}
                       </td>
 
@@ -732,7 +736,10 @@ export const LedgerTable: React.FC<LedgerTableProps> = ({
                           className="lt-input w-full rounded px-2 py-1 text-xs font-mono mt-0.5"
                         />
                       ) : (
-                        <span className="font-mono lt-heading font-semibold mt-0.5 block">{tx.asset}</span>
+                        <span className="inline-flex items-center gap-1.5 font-mono lt-heading font-semibold mt-0.5">
+                          <CryptoIcon symbol={tx.asset} size={16} />
+                          <span>{tx.asset}</span>
+                        </span>
                       )}
                     </div>
 

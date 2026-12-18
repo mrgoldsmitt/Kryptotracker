@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.4.1 (2026-12-18)
+- **Neues PWA-Icon, Favicon & Windows-Icon (`public/favicon.svg`, `public/icon-*.png`, `assets/kryptotracker_icon.ico`):**
+  - Echtes Bitcoin-SVG-Symbol in schlichtem Schwarz-Weiß (schwarzer Hintergrund / weißes `₿`-Symbol, bzw. Light-Variante invers) für Favicon, PWA-Manifest, App-Header und Windows-EXE/Installer.
+- **Echte Krypto-SVG-Symbole (`public/crypto-icons/*.svg`, `src/components/CryptoIcon.tsx`):**
+  - 72 echte SVG-Dateien für alle in der App verwendeten Kryptowährungen, Stablecoins und Token-Aliase (u. a. BTC, ETH, SOL, SUI, ADA, DOT, XRP, DOGE, AVAX, LINK, POL/MATIC, ATOM, LTC, UNI, ALGO, XLM, VET, FIL, ICP, NEAR, HBAR, USDC, USDT, BNB, RNDR, CELO, GRT u. v. m.).
+  - Einheitliche `CryptoIcon`-Komponente (mit automatischem Fallback-Badge für unbekannte Token) in `LiveMarketTracker`, `PortfolioOverview` und `LedgerTable` integriert.
+
 ## v2.4.0 (2026-12-18)
 - **Mobiles Theme-Dropdown (`src/App.tsx`, `src/index.css`):**
   - Theme-Liste wird per `createPortal(..., document.body)` (`fixed z-[9999]`) mit dynamischer Positionierung gerendert und `overflow-x: clip` am mobilen `.lt-header` entfernt, sodass das Menü auf Smartphones nicht mehr hinter der Navigationsleiste bzw. den Kacheln verschwindet.

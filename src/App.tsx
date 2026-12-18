@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import {
   Database,
-  Link,
   Download,
   ShieldCheck,
   PlusCircle,
@@ -564,12 +563,11 @@ export const App: React.FC = () => {
         <div className="max-w-7xl w-full mx-auto px-2.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
           {/* Logo & Brand */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink">
-            <div
-              className="rounded-xl p-1.5 sm:p-2 shadow-sm shrink-0"
-              style={{ backgroundColor: 'var(--primary)', color: '#ffffff' }}
-            >
-              <Link size={16} className="sm:size-5" />
-            </div>
+            <img
+              src="/favicon.svg"
+              alt="Kryptotracker"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl shadow-sm shrink-0"
+            />
             <div className="min-w-0">
               <h1 className="font-display text-sm sm:text-base md:text-lg font-bold lt-heading tracking-tight leading-none truncate">
                 Kryptotracker

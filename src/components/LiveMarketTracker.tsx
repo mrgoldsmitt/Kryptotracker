@@ -21,6 +21,7 @@ import {
   ChevronUp,
   SlidersHorizontal,
 } from 'lucide-react';
+import { CryptoIcon } from './CryptoIcon';
 import { BackendAPI, isBackendAvailable, type LivePriceEntry, type PriceHistoryPoint } from '../utils/api';
 import type { Transaction } from '../utils/db';
 import type { FifoMode } from '../utils/fifoEngine';
@@ -1208,9 +1209,7 @@ export const LiveMarketTracker: React.FC<LiveMarketTrackerProps> = ({
                           >
                             <td className="py-3 px-2">
                               <div className="flex items-center gap-2.5">
-                                <div className="lt-badge-info w-8 h-8 rounded-xl flex items-center justify-center font-display text-xs font-extrabold shrink-0">
-                                  {coin.symbol.substring(0, 3)}
-                                </div>
+                                <CryptoIcon symbol={coin.symbol} size={32} />
                                 <div className="min-w-0">
                                   <div className="font-mono font-bold lt-heading text-sm flex items-center gap-1.5">
                                     <span>{coin.symbol}</span>

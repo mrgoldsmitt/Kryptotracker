@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.4.0';
+export const APP_VERSION = '2.4.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,15 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.4.1',
+    date: '2026-12-18',
+    title: 'Schwarz-Weiß-Bitcoin-Icon (PWA & Favicon) & echte Krypto-SVGs',
+    highlights: [
+      'Neues Schwarz-Weiß-Bitcoin-Favicon (public/favicon.svg), PWA-Icons (Dark/Light 192px & 512px) sowie Windows-App-Icon (assets/kryptotracker_icon.ico) mit echtem Bitcoin-SVG-Symbol.',
+      '72 echte SVG-Symbole für alle unterstützten Kryptowährungen & Token-Aliase unter public/crypto-icons/*.svg hinterlegt und über die neue CryptoIcon-Komponente in Live-Portfolio, Portfolio-Übersicht und Ledger integriert.',
+    ],
+  },
   {
     version: '2.4.0',
     date: '2026-12-18',

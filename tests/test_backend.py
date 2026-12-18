@@ -122,9 +122,11 @@ def test_fastapi_endpoints():
     assert "BTC" in data["histories"]
     assert "ETH" in data["histories"]
 
+    from backend import APP_VERSION
+
     r_ver = client.get("/api/version")
     assert r_ver.status_code == 200
-    assert r_ver.json()["version"] == "2.3.5"
+    assert r_ver.json()["version"] == APP_VERSION
 
     import logging
     logging.getLogger("Kryptotracker.test").error("Test-Fehlermeldung für Diagnose-Log")

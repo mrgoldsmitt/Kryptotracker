@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { RotateCw, AlertTriangle, Coins, DollarSign, Wallet, PieChart, Database, ChevronDown, ChevronUp, Eye, SlidersHorizontal } from 'lucide-react';
+import { CryptoIcon } from './CryptoIcon';
 import type { CoinPrices } from '../utils/priceService';
 import type { Transaction } from '../utils/db';
 import {
@@ -492,9 +493,7 @@ export const PortfolioOverview: React.FC<PortfolioOverviewProps> = ({
                 return (
                   <tr key={pos.symbol} className="lt-table-row transition-colors">
                     <td className="py-3 px-2 flex items-center gap-2">
-                      <div className="lt-badge-info w-8 h-8 rounded-xl flex items-center justify-center font-display text-xs font-extrabold shrink-0">
-                        {pos.symbol.substring(0, 3)}
-                      </div>
+                      <CryptoIcon symbol={pos.symbol} size={32} />
                       <div>
                         <div className="font-mono font-bold lt-heading text-sm">{pos.symbol}</div>
                         <span className="text-[10px] lt-muted">Krypto-Asset</span>
