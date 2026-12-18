@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.4.2 (2026-12-18)
+- **Aktualisieren-Button im Kopfbereich (`src/App.tsx`, `src/index.css`):**
+  - Kompakter `RefreshCw`-Icon-Button im rechten Kopfbereich (Desktop & Mobil) zum einmaligen Neuladen von Seite und Daten (`window.location.reload()` inkl. Spin-Feedback).
+  - `.lt-btn-secondary` um `:active:not(:disabled)` (`scale: 0.97`) und `:focus-visible`-Kontur (`CanvasText`) ergänzt.
+
 ## v2.4.1 (2026-12-18)
 - **Neues PWA-Icon, Favicon & Windows-Icon (`public/favicon.svg`, `public/icon-*.png`, `assets/kryptotracker_icon.ico`):**
   - Echtes Bitcoin-SVG-Symbol in schlichtem Schwarz-Weiß (schwarzer Hintergrund / weißes `₿`-Symbol, bzw. Light-Variante invers) für Favicon, PWA-Manifest, App-Header und Windows-EXE/Installer.

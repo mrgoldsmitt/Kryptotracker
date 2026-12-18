@@ -24,6 +24,7 @@ import {
   Copy,
   Check,
   Menu,
+  RefreshCw,
 } from 'lucide-react';
 import { ManualTransactionModal } from './components/ManualTransactionModal';
 import { LiveMarketTracker } from './components/LiveMarketTracker';
@@ -105,6 +106,7 @@ export const App: React.FC = () => {
   const [pricesLastUpdated, setPricesLastUpdated] = useState<Date | null>(null);
   const [portfolioFilters, setPortfolioFilters] = useState<PortfolioFilters>(() => loadSavedPortfolioFilters());
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const [isPageRefreshing, setIsPageRefreshing] = useState(false);
   const [isChangelogModalOpen, setIsChangelogModalOpen] = useState(false);
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [logErrorCount, setLogErrorCount] = useState<number>(
@@ -283,6 +285,11 @@ export const App: React.FC = () => {
       setNetworkInfo(null);
     }
   };
+
+  const handleRefreshPageAndData = useCallback(() => {
+    setIsPageRefreshing(true);
+    window.location.reload();
+  }, []);
 
   // Load transactions & settings from SQLite/IndexedDB on startup
   useEffect(() => {
@@ -614,7 +621,7 @@ export const App: React.FC = () => {
             </button>
           </div>
 
-          {/* Right Controls: LAN Access (Desktop), Theme Switcher, User & Filter Drawer */}
+          {/* Right Controls: LAN Access (Desktop), Refresh, Theme Switcher, User & Filter Drawer */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
@@ -624,6 +631,20 @@ export const App: React.FC = () => {
             >
               <Wifi size={14} className="lt-primary-text" />
               <span className="hidden lg:inline">LAN</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRefreshPageAndData}
+              disabled={isPageRefreshing}
+              title="Seite und Daten aktualisieren"
+              aria-label="Seite und Daten aktualisieren"
+              className="lt-btn-secondary flex items-center justify-center rounded-lg p-1.5 sm:px-2.5 sm:py-1.5 text-xs cursor-pointer"
+            >
+              <RefreshCw
+                size={15}
+                className={isPageRefreshing ? 'animate-spin' : ''}
+                aria-hidden="true"
+              />
             </button>
             {/* Theme Selector Dropdown (Lerntoolbox 5 Themes) */}
             <div className="relative" ref={themeButtonRef}>

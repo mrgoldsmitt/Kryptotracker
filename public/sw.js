@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kryptotracker-v2.4.1';
+const CACHE_NAME = 'kryptotracker-v2.4.2';
 
 const PRECACHE_URLS = [
   '/',

@@ -511,12 +511,21 @@ h1, h2, h3, h4, .font-display {
   color: var(--btn-secondary-text);
   border: 1px solid var(--btn-secondary-border);
   font-weight: 600;
-  transition: background-color 0.18s ease, border-color 0.18s ease;
+  transition: background-color 0.18s ease, border-color 0.18s ease, scale 150ms ease-out;
   cursor: pointer;
 }
 
 .lt-btn-secondary:hover:not(:disabled) {
   background-color: var(--btn-secondary-hover);
+}
+
+.lt-btn-secondary:active:not(:disabled) {
+  scale: 0.97;
+}
+
+.lt-btn-secondary:focus-visible {
+  outline: 2px solid CanvasText;
+  outline-offset: 3px;
 }
 
 /* Badges & Alerts */

@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.4.1';
+export const APP_VERSION = '2.4.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -8,6 +8,15 @@ export interface ChangelogRelease {
 }
 
 export const APP_CHANGELOG: ChangelogRelease[] = [
+  {
+    version: '2.4.2',
+    date: '2026-12-18',
+    title: 'Aktualisieren-Button im Kopfbereich',
+    highlights: [
+      'Neuer kompakter Aktualisieren-Button (RefreshCw-Icon) im rechten Kopfbereich (Desktop & Mobil), um Seite und Daten (Transaktionen, Einstellungen & Kurse) mit einem Klick komplett neu zu laden.',
+      'Verbessertes visuelles Druck- und Tastaturfokus-Feedback (.lt-btn-secondary :active & :focus-visible) für Header- und Steuerungsbuttons.',
+    ],
+  },
   {
     version: '2.4.1',
     date: '2026-12-18',
